@@ -863,6 +863,15 @@ function nudgeVol(d) {
   store.set("lp-vol", v);
   setMuted(false);
 }
+// reset volume to 100: double-click the slider or click the number
+function resetVol() {
+  $("#vol").value = 100;
+  store.set("lp-vol", 100);
+  setMuted(false);
+}
+$("#vol").ondblclick = resetVol;
+$("#volVal").onclick = resetVol;
+$("#volVal").title = "Klik untuk reset ke 100";
 
 // ------------------------------------------------------------------ equalizer (drive audio only)
 // the <audio> element is routed through web audio filters. youtube plays inside its own iframe, so it can't be touched.

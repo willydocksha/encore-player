@@ -351,6 +351,7 @@ select { background: var(--surface-2); border: 1px solid var(--line); border-rad
 .eq-band { display: flex; flex-direction: column; align-items: center; gap: 4px; font: .72rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .eq-band input { writing-mode: vertical-lr; direction: rtl; height: 96px; width: 24px; margin: 0; }
 .eq-band b { font-weight: 500; color: var(--ink); }
+.eq-vol b { cursor: pointer; }
 .eq-vol { flex: none; width: 44px; padding-left: 10px; border-left: 1px solid var(--line); }
 .eq-vol .vol-btn { margin-top: -6px; }
 .eq.off .eq-bands { opacity: .45; }
