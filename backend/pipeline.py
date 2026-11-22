@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import html
+import io
 import http.cookiejar
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -611,18 +615,38 @@ def weak_sections(vprob: np.ndarray, rms_db: np.ndarray, frame_t: float) -> np.n
     return weak
 
 
+_quiet_lock = threading.Lock()
+_quiet_depth = 0
+_quiet_saved = None
+
+
+@contextlib.contextmanager
+def quiet_stdout():
+    """silence stdout; safe with threads (redirect_stdout is not: it can leave stdout swapped)."""
+    global _quiet_depth, _quiet_saved
+    with _quiet_lock:
+        if _quiet_depth == 0:
+            _quiet_saved = sys.stdout
+            sys.stdout = io.StringIO()
+        _quiet_depth += 1
+    try:
+        yield
+    finally:
+        with _quiet_lock:
+            _quiet_depth -= 1
+            if _quiet_depth == 0:
+                sys.stdout = _quiet_saved
+
+
 def basic_pitch_notes(bass_wav: Path) -> list[dict]:
     """note-level transcription with spotify basic pitch, reduced to a single line."""
-    import contextlib
-    import io
-
     from basic_pitch import FilenameSuffix, build_icassp_2022_model_path
     from basic_pitch.inference import predict
 
     # always the onnx model: no tensorflow / coreml needed (and none exist for python 3.14)
     model_path = build_icassp_2022_model_path(FilenameSuffix.onnx)
 
-    with contextlib.redirect_stdout(io.StringIO()):
+    with quiet_stdout():
         _, _, events = predict(
             str(bass_wav), model_path,
             onset_threshold=0.5, frame_threshold=0.3, minimum_note_length=50,
@@ -1244,14 +1268,11 @@ POLY_RANGE = {"piano": (27.5, 4200.0), "guitar": (80.0, 1400.0)}
 
 def transcribe_poly(stem_path: Path, part: str) -> list[dict]:
     """all notes of a chordal part with basic pitch; quiet bleed from other instruments is dropped."""
-    import contextlib
-    import io
-
     from basic_pitch import FilenameSuffix, build_icassp_2022_model_path
     from basic_pitch.inference import predict
 
     lo, hi = POLY_RANGE[part]
-    with contextlib.redirect_stdout(io.StringIO()):
+    with quiet_stdout():
         _, _, events = predict(
             str(stem_path), build_icassp_2022_model_path(FilenameSuffix.onnx),
             onset_threshold=0.5, frame_threshold=0.3, minimum_note_length=70,
@@ -1779,26 +1800,41 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> 
     progress(sep_stage, 0.0)
     stems = (separate if ai else separate_classic)(src_wav, tmp, lambda p: progress(sep_stage, 0.45 * p))
 
-    progress("Transkripsi bass", 0.45)
-    notes = transcribe_bass(stems["bass"], lambda p: progress("Transkripsi bass", 0.45 + 0.13 * p), ai=ai)
+    # independent jobs run in the background while bass and vocals are transcribed here
+    from concurrent.futures import ThreadPoolExecutor
 
-    progress("Transkripsi melodi vokal", 0.58)
-    vocals = transcribe_vocals(stems["vocals"], lambda p: progress("Transkripsi melodi vokal", 0.58 + 0.12 * p))
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        # beats only need the mix
+        beat_job = pool.submit(detect_beats, src_wav, ai)
+        # piano and guitar (onnx releases the gil)
+        poly_jobs = {part: pool.submit(transcribe_poly, stems[part], part)
+                     for part in ("piano", "guitar") if part in stems}
+        # mp3 encode of every final stem (ffmpeg is a subprocess)
+        mp3_jobs = [pool.submit(ffmpeg_to_mp3, stems[name], job_dir / f"{name}.mp3")
+                    for name in STEMS if name in stems]
 
-    if ai:
-        progress("Transkripsi piano & gitar", 0.7)
-    poly = {part: transcribe_poly(stems[part], part) for part in ("piano", "guitar") if part in stems}
+        progress("Transkripsi bass", 0.45)
+        notes = transcribe_bass(stems["bass"], lambda p: progress("Transkripsi bass", 0.45 + 0.13 * p), ai=ai)
 
-    progress("Deteksi tempo & beat", 0.78)
-    bpm, beats, downbeats = detect_beats(src_wav, ai=ai)
+        progress("Transkripsi melodi vokal", 0.58)
+        vocals = transcribe_vocals(stems["vocals"], lambda p: progress("Transkripsi melodi vokal", 0.58 + 0.12 * p))
 
-    progress("Deteksi chord & kunci", 0.85)
-    chords, key, keys = detect_chords(stems["harmony"], stems["bass"], beats, notes, downbeats)
+        if ai:
+            progress("Transkripsi piano & gitar", 0.7)
+        poly = {part: job.result() for part, job in poly_jobs.items()}
 
-    progress("Menyiapkan audio player", 0.9)
-    for name in STEMS:
-        if name in stems:
-            ffmpeg_to_mp3(stems[name], job_dir / f"{name}.mp3")
+        progress("Deteksi tempo & beat", 0.78)
+        bpm, beats, downbeats = beat_job.result()
+
+        progress("Deteksi chord & kunci", 0.85)
+        chords, key, keys = detect_chords(stems["harmony"], stems["bass"], beats, notes, downbeats)
+
+        progress("Menyiapkan audio player", 0.9)
+        for job in mp3_jobs:
+            job.result()  # re-raises an encode failure
+    finally:
+        pool.shutdown(wait=True)
     (job_dir / "rest.mp3").unlink(missing_ok=True)  # replaced by the separate stems
     progress("Menyiapkan tampilan multitrack", 0.97)
     layers = stem_layers({name: stems[name] for name in STEMS if name in stems})
