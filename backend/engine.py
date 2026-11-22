@@ -57,13 +57,24 @@ def main() -> int:
 
         emit(ok=True, torch=torch.__version__, demucs=demucs.__version__)
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "sections":
+        # song parts of a finished song from its saved stems (the app saves them in analysis.json)
+        from pipeline import detect_sections_model
+
+        job = Path(sys.argv[2])
+        data = json.loads((job / "analysis.json").read_text())
+        stems = {name: job / f for name, f in (data.get("audio") or {}).items()}
+        emit(result=detect_sections_model(stems, data["downbeats"], data["duration"]))
+        return 0
     if len(sys.argv) != 4 or sys.argv[1] != "analyze":
         print(__doc__, file=sys.stderr)
         return 2
     # the bundled pipeline is the fallback; its imports also tell pyinstaller what the engine needs
     from pipeline import analyze
 
-    result = analyze(Path(sys.argv[2]), sys.argv[3], lambda stage, p: emit(stage=stage, p=round(p, 3)), mode="ai")
+    # what to include (bass, vocals, drums, poly, sections); empty means everything
+    result = analyze(Path(sys.argv[2]), sys.argv[3], lambda stage, p: emit(stage=stage, p=round(p, 3)), mode="ai",
+                     parts=os.environ.get("ENCORE_PARTS"))
     emit(result={k: result[k] for k in ("title", "duration", "key", "keys", "bpm", "version", "mode")})
     return 0
 

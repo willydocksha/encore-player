@@ -875,6 +875,15 @@ https://youtu.be/…"></textarea>
       <button class="icon-btn" value="cancel" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
     </header>
     <p class="mode-song" id="modeSong"></p>
+    <fieldset class="mode-parts" id="modeParts">
+      <legend>Yang mau dianalisis</legend>
+      <label><input type="checkbox" value="bass" checked> Bass</label>
+      <label><input type="checkbox" value="vocals" checked> Vokal</label>
+      <label><input type="checkbox" value="drums" checked> Drum</label>
+      <label><input type="checkbox" value="poly" checked> Piano &amp; gitar <small>(Detail saja)</small></label>
+      <label><input type="checkbox" value="sections" checked> Bagian lagu <small>(intro, verse, chorus)</small></label>
+      <p class="mode-hint">Makin sedikit yang dipilih, makin cepat dan ringan. Detail (AI) paling terasa: tanpa piano &amp; gitar atau bass, jauh lebih singkat.</p>
+    </fieldset>
     <div class="mode-opts">
       <button class="mode-opt" value="classic">
         <svg><use href="#i-bolt"/></svg>

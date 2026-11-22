@@ -130,7 +130,26 @@ def _no_window() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if WIN else {}
 
 
-def analyze(job_dir: Path, title: str, progress: Callable[[str, float], None]) -> dict:
+def sections(job_dir: Path) -> list[dict]:
+    """song parts of a finished song, computed by the engine from its saved stems (about 15 seconds)."""
+    cmd = command()
+    if cmd is None:
+        raise RuntimeError("Mesin AI belum terpasang.")
+    env = {**os.environ}
+    if FROZEN and PIPELINE.exists():
+        env["ENCORE_PIPELINE"] = str(PIPELINE)
+    proc = subprocess.run([*cmd, "sections", str(job_dir)], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", env=env, timeout=600, **_no_window())
+    for line in reversed(proc.stdout.splitlines()):
+        if line.startswith("{"):
+            msg = json.loads(line)
+            if "result" in msg:
+                return msg["result"]
+    err = (proc.stderr or "").strip().splitlines()
+    raise RuntimeError(f"mesin AI berhenti ({proc.returncode}): {(err or ['?'])[-1]}")
+
+
+def analyze(job_dir: Path, title: str, progress: Callable[[str, float], None], parts=None) -> dict:
     """run the ai analysis in the engine; progress() may raise to cancel (the engine is stopped)."""
     cmd = command()
     if cmd is None:
@@ -139,7 +158,9 @@ def analyze(job_dir: Path, title: str, progress: Callable[[str, float], None]) -
     log_path = job_dir / "engine.log"
     log = log_path.open("w", encoding="utf-8", errors="replace")
     # the engine runs this app's analysis code, so app updates need no new engine
-    env = {**os.environ, "ENCORE_PIPELINE": str(PIPELINE)} if FROZEN and PIPELINE.exists() else None
+    env = {**os.environ, "ENCORE_PARTS": ",".join(parts or [])}
+    if FROZEN and PIPELINE.exists():
+        env["ENCORE_PIPELINE"] = str(PIPELINE)
     proc = subprocess.Popen([*cmd, "analyze", str(job_dir), title], stdout=subprocess.PIPE, stderr=log, env=env,
                             text=True, encoding="utf-8", errors="replace", **_no_window())
     result = None

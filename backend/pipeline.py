@@ -202,11 +202,20 @@ def fetch_gdrive(url: str, workdir: Path, on_progress: Callable[[float], None] |
 
 # chunk overlap of demucs: 0.1 is ~18% faster than the default 0.25 with no audible change
 SEP_OVERLAP = 0.1
-# set ENCORE_NO_6S=1 to skip the piano/guitar pass (saves ~25% time and cpu, no piano/guitar stems)
-SIX_STEMS = os.environ.get("ENCORE_NO_6S") != "1"
+# what a breakdown can contain; the user picks (the default is everything)
+PARTS = ("bass", "vocals", "drums", "poly", "sections")  # poly = piano and guitar
 
 
-def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] | None = None) -> dict[str, Path]:
+def parse_parts(raw) -> set[str]:
+    """'bass,vocals' / list / None -> a set of known parts (None or empty = all)."""
+    if isinstance(raw, str):
+        raw = [x.strip() for x in raw.split(",")]
+    got = {x for x in (raw or []) if x in PARTS}
+    return got or set(PARTS)
+
+
+def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] | None = None,
+             bass_ft: bool = True, with_six: bool = True) -> dict[str, Path]:
     """htdemucs for all stems, then the htdemucs_ft bass specialist for a cleaner, more complete bass."""
     import torch
     from demucs.apply import apply_model
@@ -244,18 +253,19 @@ def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] |
     # the fine-tuned bag has one specialist per source; only the bass one is needed.
     # it keeps short bass accents that htdemucs tends to hand to "other".
     try:
-        bag = get_model("htdemucs_ft")
-        bi = bag.sources.index("bass")
-        k = next(i for i, w in enumerate(bag.weights) if w[bi] > 0 and sum(w) == w[bi])
-        spec = bag.models[k]
-        spec.eval()
-        stems["bass"] = run(spec, 0.5, 0.7)[spec.sources.index("bass")].T
+        if bass_ft:
+            bag = get_model("htdemucs_ft")
+            bi = bag.sources.index("bass")
+            k = next(i for i, w in enumerate(bag.weights) if w[bi] > 0 and sum(w) == w[bi])
+            spec = bag.models[k]
+            spec.eval()
+            stems["bass"] = run(spec, 0.5, 0.7)[spec.sources.index("bass")].T
     except Exception:
         traceback.print_exc()
 
     # guitar and piano come from the 6-source model; the rest of "other" stays as pads/synths
     try:
-        if SIX_STEMS:
+        if with_six:
             six = get_model("htdemucs_6s")
             six.eval()
             out6 = run(six, 0.7, 1.0)
@@ -1423,7 +1433,7 @@ def drum_hits(drums_path: Path) -> dict[str, list[float]]:
 LAYER_STEP = 0.1
 
 
-def stem_layers(stem_paths: dict[str, Path]) -> dict:
+def stem_layers(stem_paths: dict[str, Path], hits: bool = True) -> dict:
     """per-stem loudness (0-100, every 100 ms) to show when each part plays, plus drum hits."""
     sr = 11025
     hop = int(sr * LAYER_STEP)
@@ -1436,7 +1446,7 @@ def stem_layers(stem_paths: dict[str, Path]) -> dict:
         db = librosa.amplitude_to_db(rms, ref=np.max(rms) + 1e-9)
         activity[name] = [int(np.clip(100 + d * 100 / 50, 0, 100)) for d in db]  # -50..0 db -> 0..100
     layers = {"step": LAYER_STEP, "activity": activity}
-    if "drums" in stem_paths and Path(stem_paths["drums"]).exists():
+    if hits and "drums" in stem_paths and Path(stem_paths["drums"]).exists():
         layers["drums"] = drum_hits(stem_paths["drums"])
         layers["drums_v"] = DRUM_VERSION
     return layers
@@ -1718,13 +1728,13 @@ def detect_sections_model(stem_paths: dict[str, Path], downbeats: list[float], d
 
 
 def detect_sections_best(stem_paths: dict[str, Path], downbeats: list[float], duration: float,
-                         keys: list[dict] | None = None) -> list[dict]:
-    """the model when it can run, else the audio heuristic."""
+                         keys: list[dict] | None = None) -> tuple[list[dict], str]:
+    """(sections, source): the model when it can run, else the audio heuristic."""
     try:
-        return detect_sections_model(stem_paths, downbeats, duration)
+        return detect_sections_model(stem_paths, downbeats, duration), "model"
     except Exception:
         traceback.print_exc()
-        return detect_sections(stem_paths, downbeats, duration, keys)
+        return detect_sections(stem_paths, downbeats, duration, keys), "heuristic"
 
 
 # ---------------------------------------------------------------- midi export
@@ -1835,19 +1845,28 @@ def fetch_audio(job_dir: Path, source: dict, on_progress: Callable[[float], None
     return {"title": title, "duration": round(float(sf.info(src_wav).duration), 3), "from_cache": from_cache}
 
 
-def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> dict:
+class SkipSections(Exception):
+    """the user left the song parts out."""
+
+
+def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai", parts=None) -> dict:
     """heavy part: expects tmp/source.wav from fetch_audio.
 
     mode "ai": demucs, beat_this, basic pitch (the ai engine). "classic": no ai models at all.
     """
     ai = mode == "ai"
+    want = parse_parts(parts)
     tmp = job_dir / "tmp"
     src_wav = tmp / "source.wav"
     duration = float(sf.info(src_wav).duration)
 
     sep_stage = "Memisahkan instrumen (Demucs)" if ai else "Memisahkan instrumen (mode cepat)"
     progress(sep_stage, 0.0)
-    stems = (separate if ai else separate_classic)(src_wav, tmp, lambda p: progress(sep_stage, 0.45 * p))
+    prog = lambda p: progress(sep_stage, 0.45 * p)
+    if ai:
+        stems = separate(src_wav, tmp, prog, bass_ft="bass" in want, with_six="poly" in want)
+    else:
+        stems = separate_classic(src_wav, tmp, prog)
 
     # independent jobs run in the background while bass and vocals are transcribed here
     from concurrent.futures import ThreadPoolExecutor
@@ -1858,16 +1877,18 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> 
         beat_job = pool.submit(detect_beats, src_wav, ai)
         # piano and guitar (onnx releases the gil)
         poly_jobs = {part: pool.submit(transcribe_poly, stems[part], part)
-                     for part in ("piano", "guitar") if part in stems}
+                     for part in ("piano", "guitar") if part in stems and "poly" in want}
         # mp3 encode of every final stem (ffmpeg is a subprocess)
         mp3_jobs = [pool.submit(ffmpeg_to_mp3, stems[name], job_dir / f"{name}.mp3")
                     for name in STEMS if name in stems]
 
         progress("Transkripsi bass", 0.45)
-        notes = transcribe_bass(stems["bass"], lambda p: progress("Transkripsi bass", 0.45 + 0.13 * p), ai=ai)
+        notes = transcribe_bass(stems["bass"], lambda p: progress("Transkripsi bass", 0.45 + 0.13 * p), ai=ai) \
+            if "bass" in want else []
 
         progress("Transkripsi melodi vokal", 0.58)
-        vocals = transcribe_vocals(stems["vocals"], lambda p: progress("Transkripsi melodi vokal", 0.58 + 0.12 * p))
+        vocals = transcribe_vocals(stems["vocals"], lambda p: progress("Transkripsi melodi vokal", 0.58 + 0.12 * p)) \
+            if "vocals" in want else {"notes": [], "contour": {"t0": 0.0, "step": 0.01, "midi": []}}
 
         if ai:
             progress("Transkripsi piano & gitar", 0.7)
@@ -1886,20 +1907,35 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> 
         pool.shutdown(wait=True)
     (job_dir / "rest.mp3").unlink(missing_ok=True)  # replaced by the separate stems
     progress("Menyiapkan tampilan multitrack", 0.97)
-    layers = stem_layers({name: stems[name] for name in STEMS if name in stems})
+    layers = stem_layers({name: stems[name] for name in STEMS if name in stems}, hits="drums" in want)
     # song parts (intro, verse, chorus, ...); a failure here must not lose the whole analysis
+    sections, sections_src = [], None
     try:
-        sections = detect_sections_best({name: stems[name] for name in STEMS if name in stems}, downbeats, duration, keys) if ai \
-            else detect_sections({name: stems[name] for name in STEMS if name in stems}, downbeats, duration, keys)
+        if "sections" not in want:
+            raise SkipSections
+        found = {name: stems[name] for name in STEMS if name in stems}
+        sections, sections_src = detect_sections_best(found, downbeats, duration, keys) if ai \
+            else (detect_sections(found, downbeats, duration, keys), "heuristic")
+    except SkipSections:
+        pass
     except Exception:
         traceback.print_exc()
-        sections = []
-    write_midi(notes, bpm, job_dir / "bass.mid")
-    write_midi(vocals["notes"], bpm, job_dir / "vocals.mid", program=53)
+    # a midi file only for the parts that were transcribed (a leftover from an earlier run goes away)
+    for name in ("bass", "vocals", "drums", "piano", "guitar"):
+        if not (job_dir / f"{name}.mid").exists():
+            continue
+        if (name == "bass" and "bass" not in want) or (name == "vocals" and "vocals" not in want) \
+                or (name == "drums" and "drums" not in want) or (name in ("piano", "guitar") and name not in poly):
+            (job_dir / f"{name}.mid").unlink()
+    if "bass" in want:
+        write_midi(notes, bpm, job_dir / "bass.mid")
+    if "vocals" in want:
+        write_midi(vocals["notes"], bpm, job_dir / "vocals.mid", program=53)
     for part, program in (("piano", 0), ("guitar", 25)):
         if part in poly:
             write_midi(poly[part], bpm, job_dir / f"{part}.mid", program=program)
-    write_drum_midi(layers.get("drums"), bpm, job_dir / "drums.mid")
+    if "drums" in want:
+        write_drum_midi(layers.get("drums"), bpm, job_dir / "drums.mid")
 
     result = {
         "title": title,
@@ -1916,9 +1952,11 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> 
         "layers": layers,
         "sections": sections,
         "sections_v": SECTIONS_VERSION,
+        "sections_src": sections_src,
         "audio": {name: f"{name}.mp3" for name in STEMS if name in stems},
         "version": PIPELINE_VERSION,
         "mode": mode,
+        "parts": sorted(want),
     }
     (job_dir / "analysis.json").write_text(json.dumps(result))
     shutil.rmtree(tmp, ignore_errors=True)

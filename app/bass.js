@@ -3,7 +3,7 @@
 import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, fmtDate, fmtAgo, parseLink, toast, confirmDialog, showMenu, server, onlineSite, media, router, onKeys, api } from "./core.js";
 import { pitchNode, fmtSemis, clampSemis, PITCH_LATENCY } from "./pitch.js";
 import { renderGetApp } from "./getapp.js";
-import { MODE_LABEL, pickMode, ensureAi } from "./aimode.js";
+import { MODE_LABEL, getParts, pickMode, ensureAi } from "./aimode.js";
 import { addToPlaylist } from "./playlist.js";
 import { buildScore, keyAt, keysLabel, loadVex, renderStaff, renderNumbers, toMusicXml } from "./score.js";
 
@@ -110,6 +110,7 @@ export async function submitLink(url, title) {
   fd.append("kind", p.type === "yt" ? "youtube" : "gdrive");
   fd.append("url", url);
   fd.append("mode", mode);
+  fd.append("parts", getParts());
   try {
     const job = await api("/api/jobs", { method: "POST", body: fd });
     if (job.existing && job.status === "done") {
@@ -141,6 +142,7 @@ async function uploadFile(file) {
   fd.append("kind", "file");
   fd.append("file", file);
   fd.append("mode", mode);
+  fd.append("parts", getParts());
   try {
     const job = await api("/api/jobs", { method: "POST", body: fd });
     toast(`Masuk antrian: ${file.name}${job.status === "pending" ? ". Klik Mulai untuk memproses" : ""}`);
@@ -300,6 +302,7 @@ function songMenu(j) {
     j.url && { label: j.source_type === "gdrive" ? "Buka di Google Drive" : "Buka di YouTube", icon: "link", href: j.url },
     j.url && { label: "Putar di Playlist", icon: "list", onClick: () => addToPlaylist(j.url, j.title) },
     server.analysis && j.result_mode === "classic" && { label: "Analisis detail (AI)", icon: "sparkle", onClick: () => upgradeAi(j) },
+    server.ai?.installed && { label: "Hitung bagian lagu (AI)", icon: "sparkle", onClick: () => rebuildSections(j) },
     server.analysis && { label: "Analisis ulang", icon: "refresh", onClick: () => reanalyze(j) },
     server.analysis && { label: "Hapus dari Library", icon: "trash", danger: true, onClick: () => removeSong(j) },
   ];
@@ -309,6 +312,16 @@ async function reanalyze(j) {
   if (!(await confirmDialog("Analisis ulang?", `“${j.title}” akan diproses lagi dengan algoritma terbaru. Hasil lama tetap ada sampai yang baru selesai.`, { ok: "Analisis ulang" }))) return;
   try { await api(`/api/jobs/${j.id}/reanalyze`, { method: "POST" }); toast("Masuk antrian"); } catch (ex) { toast(ex.message, { error: true }); }
   poll();
+}
+
+// intro / verse / chorus from the ai model, from the saved stems (no new analysis)
+async function rebuildSections(j) {
+  toast("Menghitung bagian lagu…");
+  try {
+    await api(`/api/jobs/${j.id}/sections`, { method: "POST" });
+    sparkCache.delete(j.id);
+    toast(`Bagian lagu “${j.title}” diperbarui`, { action: "Buka", onAction: () => router.go(`#/breakdown/${j.id}`) });
+  } catch (ex) { toast(ex.message, { error: true }); }
 }
 
 // redo a classic result with the ai engine (installs it first if needed)

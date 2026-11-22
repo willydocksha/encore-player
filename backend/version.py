@@ -4,7 +4,7 @@ APP_VERSION = "1.1.14"
 # from the app, so an app update keeps the installed engine. bump ENGINE_VERSION when the runtime
 # changes; the release workflow checks ENGINE_FINGERPRINT (python backend/engine_fingerprint.py)
 ENGINE_VERSION = 2
-ENGINE_FINGERPRINT = "9b26c2b7f7848c8d"
+ENGINE_FINGERPRINT = "3e8856f5a0a14121"
 RELEASES = "https://github.com/willy-docksha/encore-player/releases"
 # which encore app endpoints the ui may use; the online site's /api/ui says what its ui needs (api/ui.js API).
 # a newer ui is only pulled in when it needs no more than this app offers.

@@ -35,7 +35,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import ai
 import updater
 from version import APP_VERSION, RELEASES, UI_API
-from pipeline import (DRIVE_PRIVATE_MSG, DRUM_VERSION, PIPELINE_VERSION, SECTIONS_VERSION, analyze, detect_sections,
+from pipeline import (parse_parts, DRIVE_PRIVATE_MSG, DRUM_VERSION, PIPELINE_VERSION, SECTIONS_VERSION, analyze, detect_sections,
                       drive_title, drum_hits, fetch_audio, open_drive, safe_name, shutdown_pool, source_key, stem_layers, write_drum_midi)
 
 FROZEN = getattr(sys, "frozen", False)
@@ -202,7 +202,9 @@ def analysis_stage(job_id: str) -> None:
 
         # classic runs here; the detailed ai analysis runs in the separately installed engine
         mode = meta.get("mode") or "classic"
-        run = ai.analyze if mode == "ai" else lambda d, t, p: analyze(d, t, p, mode="classic")
+        parts = meta.get("parts")
+        run = (lambda d, t, p: ai.analyze(d, t, p, parts=parts)) if mode == "ai" \
+            else (lambda d, t, p: analyze(d, t, p, mode="classic", parts=parts))
         result = run(DATA / job_id, meta.get("title") or "audio", progress)
         write_meta(job_id, status="done", stage="Selesai", progress=1.0, title=result["title"],
                    duration=result["duration"], key=result["key"], bpm=result["bpm"],
@@ -298,6 +300,7 @@ def existing_job(source: dict) -> dict | None:
 async def create_job(
     kind: str = Form(...),
     mode: str = Form("classic"),
+    parts: str | None = Form(None),
     url: str | None = Form(None),
     file: UploadFile | None = File(None),
 ):
@@ -325,6 +328,7 @@ async def create_job(
         raise HTTPException(400, "kind tidak dikenal")
 
     meta = write_meta(job_id, id=job_id, title=title, source=source, source_type=source["type"], mode=mode,
+                      parts=sorted(parse_parts(parts)),
                       status="queued", stage="Menunggu unduhan", progress=0.0, created=time.time())
     download_pool.submit(download_stage, job_id)
     return public(meta)
@@ -381,7 +385,7 @@ def retry_job(job_id: str):
 
 
 @app.post("/api/jobs/{job_id}/reanalyze")
-def reanalyze_job(job_id: str, mode: str | None = None):
+def reanalyze_job(job_id: str, mode: str | None = None, parts: str | None = None):
     """run the latest pipeline again on a finished song (re-downloads links); ?mode=ai upgrades it."""
     meta = read_meta(job_id)
     mode = mode or meta.get("mode") or "classic"
@@ -393,7 +397,7 @@ def reanalyze_job(job_id: str, mode: str | None = None):
         raise HTTPException(400, "info sumber tidak ada, silakan tambahkan ulang")
     if src["type"] == "file" and not upload_path(job_id, src).exists():
         raise HTTPException(400, "file asli sudah tidak tersimpan, silakan upload ulang")
-    meta = write_meta(job_id, created=time.time(), mode=mode)
+    meta = write_meta(job_id, created=time.time(), mode=mode, parts=sorted(parse_parts(parts or meta.get("parts"))))
     enqueue(job_id, meta)
     return public(read_meta(job_id))
 
@@ -450,6 +454,28 @@ def add_sections(job_id: str, path: Path, data: dict) -> dict:
         fresh["sections_v"] = SECTIONS_VERSION
         path.write_text(json.dumps(fresh))
         return fresh
+
+
+@app.post("/api/jobs/{job_id}/sections")
+def rebuild_sections(job_id: str):
+    """song parts from the ai model, for a song that was analyzed before it (or without ai)."""
+    if ai.command() is None:
+        raise HTTPException(409, "Mesin AI belum terpasang. Download dulu dari tombol Analisis detail (AI).")
+    p = DATA / job_id / "analysis.json"
+    if not p.exists():
+        raise HTTPException(404, "analisis belum siap")
+    cur = json.loads(p.read_text())
+    if not cur.get("downbeats") or not cur.get("audio"):
+        raise HTTPException(400, "lagu ini dianalisis dengan versi lama, silakan Analisis ulang")
+    try:
+        found = ai.sections(DATA / job_id)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+    with layers_lock:
+        data = json.loads(p.read_text())
+        data["sections"], data["sections_v"], data["sections_src"] = found, SECTIONS_VERSION, "model"
+        p.write_text(json.dumps(data))
+    return {"sections": found}
 
 
 @app.get("/api/jobs/{job_id}/analysis")

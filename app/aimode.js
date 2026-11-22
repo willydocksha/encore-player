@@ -5,6 +5,13 @@ import { $, store, server } from "./core.js";
 export const getMode = () => (store.get("bd-mode", "classic") === "ai" && server.ai?.installed ? "ai" : "classic");
 export const setMode = (m) => store.set("bd-mode", m);
 
+const PARTS = ["bass", "vocals", "drums", "poly", "sections"];
+// parts of the last choice, comma separated (all when never chosen)
+const savedParts = () => (store.get("bd-parts", "") || PARTS.join(",")).split(",").filter((p) => PARTS.includes(p));
+let chosen = PARTS.join(",");
+// parts picked in the last pickMode() dialog, for the upload form
+export const getParts = () => chosen;
+
 // short labels for chips
 export const MODE_LABEL = { classic: "Cepat", ai: "Detail (AI)" };
 
@@ -21,14 +28,23 @@ export async function pickMode(title) {
   // last choice gets the primary look and keyboard focus
   const last = getMode();
   d.querySelectorAll(".mode-opt").forEach((b) => b.classList.toggle("last", b.value === last));
+  // part checkboxes: restore the last choice; the mode buttons need at least one
+  const boxes = [...d.querySelectorAll("#modeParts input")];
+  const saved = savedParts();
+  boxes.forEach((b) => { b.checked = saved.includes(b.value); });
+  const sync = () => d.querySelectorAll(".mode-opt").forEach((b) => { b.disabled = !boxes.some((x) => x.checked); });
+  boxes.forEach((b) => { b.onchange = sync; });
+  sync();
   d.returnValue = "";
   d.showModal();
   d.querySelector(`.mode-opt[value="${last}"]`).focus();
   const m = await new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue), { once: true }));
   if (m !== "classic" && m !== "ai") return null;
+  chosen = boxes.filter((b) => b.checked).map((b) => b.value).join(",");
   // detail needs the engine; installing it can be cancelled
   if (m === "ai" && !(await ensureAi())) return null;
   setMode(m);
+  store.set("bd-parts", chosen);
   return m;
 }
 
