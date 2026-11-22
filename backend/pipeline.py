@@ -200,6 +200,12 @@ def fetch_gdrive(url: str, workdir: Path, on_progress: Callable[[float], None] |
 
 # ---------------------------------------------------------------- separation
 
+# chunk overlap of demucs: 0.1 is ~18% faster than the default 0.25 with no audible change
+SEP_OVERLAP = 0.1
+# set ENCORE_NO_6S=1 to skip the piano/guitar pass (saves ~25% time and cpu, no piano/guitar stems)
+SIX_STEMS = os.environ.get("ENCORE_NO_6S") != "1"
+
+
 def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] | None = None) -> dict[str, Path]:
     """htdemucs for all stems, then the htdemucs_ft bass specialist for a cleaner, more complete bass."""
     import torch
@@ -220,7 +226,7 @@ def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] |
 
         def go(device: str):
             with torch.no_grad():
-                return apply_model(model, wav[None], device=device, shifts=1, split=True, overlap=0.25,
+                return apply_model(model, wav[None], device=device, shifts=1, split=True, overlap=SEP_OVERLAP,
                                    progress=False, callback=callback)[0]
 
         # try the gpu first, fall back to cpu
@@ -249,11 +255,12 @@ def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] |
 
     # guitar and piano come from the 6-source model; the rest of "other" stays as pads/synths
     try:
-        six = get_model("htdemucs_6s")
-        six.eval()
-        out6 = run(six, 0.7, 1.0)
-        for name in ("guitar", "piano"):
-            stems[name] = out6[six.sources.index(name)].T
+        if SIX_STEMS:
+            six = get_model("htdemucs_6s")
+            six.eval()
+            out6 = run(six, 0.7, 1.0)
+            for name in ("guitar", "piano"):
+                stems[name] = out6[six.sources.index(name)].T
     except Exception:
         traceback.print_exc()
 
@@ -1678,6 +1685,48 @@ def detect_sections(stem_paths: dict[str, Path], downbeats: list[float], duratio
     return out
 
 
+# model labels -> the app's section kinds (breaks, instrumentals and solos are interludes)
+MODEL_KINDS = {"start": "intro", "intro": "intro", "verse": "verse", "chorus": "chorus", "bridge": "bridge",
+               "break": "interlude", "inst": "interlude", "solo": "interlude", "outro": "outro", "end": "outro"}
+
+
+def detect_sections_model(stem_paths: dict[str, Path], downbeats: list[float], duration: float) -> list[dict]:
+    """song parts from the All-In-One model (needs torch: the ai engine); raises when it can't run."""
+    from structure import segments
+
+    bars = song_bars(downbeats, duration)
+    merged: list[dict] = []
+    for start, end, label in segments(stem_paths):
+        kind = MODEL_KINDS.get(label)
+        if kind is None or end - start < 2.0:
+            continue  # a sliver belongs to its neighbours
+        if merged and merged[-1]["kind"] == kind:
+            continue  # same kind in a row is one part
+        # parts start on a bar line of the beat grid
+        t = float(bars[np.abs(bars - start).argmin()]) if len(bars) > 2 and abs(bars - start).min() < 1.5 else start
+        merged.append({"t": 0.0 if not merged else t, "kind": kind})
+    if not merged:
+        raise RuntimeError("model found no sections")
+    total = {k: sum(m["kind"] == k for m in merged) for k in SECTION_NAMES}
+    seen = dict.fromkeys(SECTION_NAMES, 0)
+    out = []
+    for m in merged:
+        k = m["kind"]
+        seen[k] += 1
+        out.append({"t": round(m["t"], 3), "kind": k, "label": SECTION_NAMES[k] + (f" {seen[k]}" if total[k] > 1 else "")})
+    return out
+
+
+def detect_sections_best(stem_paths: dict[str, Path], downbeats: list[float], duration: float,
+                         keys: list[dict] | None = None) -> list[dict]:
+    """the model when it can run, else the audio heuristic."""
+    try:
+        return detect_sections_model(stem_paths, downbeats, duration)
+    except Exception:
+        traceback.print_exc()
+        return detect_sections(stem_paths, downbeats, duration, keys)
+
+
 # ---------------------------------------------------------------- midi export
 
 def write_midi(notes: list[dict], bpm: float, path: Path, program: int = 33, channel: int = 0) -> None:
@@ -1840,7 +1889,8 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai") -> 
     layers = stem_layers({name: stems[name] for name in STEMS if name in stems})
     # song parts (intro, verse, chorus, ...); a failure here must not lose the whole analysis
     try:
-        sections = detect_sections({name: stems[name] for name in STEMS if name in stems}, downbeats, duration, keys)
+        sections = detect_sections_best({name: stems[name] for name in STEMS if name in stems}, downbeats, duration, keys) if ai \
+            else detect_sections({name: stems[name] for name in STEMS if name in stems}, downbeats, duration, keys)
     except Exception:
         traceback.print_exc()
         sections = []

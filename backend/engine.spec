@@ -14,6 +14,10 @@ for pkg in ("demucs", "beat_this", "basic_pitch", "librosa", "imageio_ffmpeg", "
     binaries += b
     hiddenimports += h
 
+# song structure model: weights and filterbank sit next to its code
+datas += [(str(ROOT / "backend" / "structure" / n), "structure") for n in ("folds.pt", "fb.npy", "LICENSE")]
+hiddenimports += ["structure"]
+
 a = Analysis(
     [str(ROOT / "backend" / "engine.py")],
     pathex=[str(ROOT / "backend")],
