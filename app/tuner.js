@@ -35,9 +35,9 @@ let micId = store.get("tuner-mic", ""); // chosen input device, "" = browser def
 let raw = null; // reused time domain buffer
 let level = 0; // eased input peak, 0..1
 
-// input check: loudest values since the last reset, plus an optional saved reference
-const M = { rms: 0, hold: 0, holdAt: 0, rmsMax: 0, peakMax: 0, clips: 0, wasClip: false };
-let ref = store.get("tuner-lvl-ref", null); // { rms, peak } linear values
+// input check: quietest and loudest note peak since the last reset, plus an optional saved reference
+const M = { now: 0, hold: 0, holdAt: 0, lo: 0, hi: 0, notes: 0, inNote: false, notePk: 0, prev: 0, clips: 0, wasClip: false };
+let ref = store.get("tuner-lvl-ref", null); // { lo, hi } linear values
 
 const midiToHz = (m) => a4 * 2 ** ((m - 69) / 12);
 const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / a4);
@@ -207,17 +207,22 @@ const fmtDb = (v) => (v > 1e-5 ? toDb(v).toFixed(1) : "–");
 const sign = (d) => `${d > 0 ? "+" : ""}${d.toFixed(1)}`;
 const pct = (v) => `${Math.max(0, Math.min(100, ((toDb(v) + 60) / 60) * 100))}%`;
 
-// one frame: rms over the newest ~85 ms, peak, clip count and the loudest values so far
+// one frame: live peak, clip count, and the peak of every played note (lowest / highest)
+const GATE = 0.01; // -40 dbfs, below this is noise
 function measure(now) {
-  const n = 4096;
-  let sq = 0, pk = 0;
-  for (let i = raw.length - n; i < raw.length; i++) { const v = raw[i]; sq += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); }
-  const rms = Math.sqrt(sq / n);
-  M.rms = rms > M.rms ? rms : M.rms * 0.9 + rms * 0.1;
+  let pk = 0;
+  for (let i = raw.length - 2048; i < raw.length; i++) { const v = Math.abs(raw[i]); if (v > pk) pk = v; }
+  M.now = pk > M.now ? pk : M.now * 0.9 + pk * 0.1;
   // peak hold: sticks for 1.5 s, then falls
   if (pk >= M.hold) { M.hold = pk; M.holdAt = now; } else if (now - M.holdAt > 1500) M.hold *= 0.95;
-  M.rmsMax = Math.max(M.rmsMax, rms);
-  M.peakMax = Math.max(M.peakMax, pk);
+  // note segmentation: a note starts on a rise above the gate, ends when it decays 10 dB below its peak
+  if (!M.inNote && pk > GATE && pk > M.prev * 1.5) { M.inNote = true; M.notePk = pk; }
+  else if (M.inNote) {
+    M.notePk = Math.max(M.notePk, pk);
+    if (pk < M.notePk * 0.3) { commitNote(); M.inNote = false; }
+  }
+  M.prev = pk;
+  M.hi = Math.max(M.hi, M.inNote ? M.notePk : 0);
   // count each clip once, not every frame it stays pinned
   const clip = pk >= 0.99;
   if (clip && !M.wasClip) M.clips++;
@@ -225,51 +230,61 @@ function measure(now) {
   paintLvl();
 }
 
+// a finished note updates the lowest / highest peak
+function commitNote() {
+  M.notes++;
+  M.lo = M.lo ? Math.min(M.lo, M.notePk) : M.notePk;
+  M.hi = Math.max(M.hi, M.notePk);
+}
+
 function paintLvl() {
   if (!$("#lvlCard")) return;
-  $("#lvlPeak").textContent = fmtDb(M.peakMax);
-  $("#lvlRms").textContent = fmtDb(M.rmsMax);
+  $("#lvlPeak").textContent = fmtDb(M.now);
+  $("#lvlLo").textContent = fmtDb(M.lo);
+  $("#lvlHi").textContent = fmtDb(M.hi);
+  $("#lvlNotes").textContent = M.notes;
   $("#lvlClip").textContent = M.clips;
-  $("#lvlPeak").parentElement.classList.toggle("hot", toDb(M.peakMax) > -3);
-  $("#lvlRmsBar").style.width = pct(M.rms);
+  $("#lvlHi").parentElement.classList.toggle("hot", toDb(M.hi) > -3);
+  $("#lvlRmsBar").style.width = pct(M.now);
   $("#lvlMeter").classList.toggle("hot", toDb(M.hold) > -3);
   $("#lvlHold").style.left = pct(M.hold);
   const tick = $("#lvlRefTick");
   tick.hidden = !ref;
-  if (ref) tick.style.left = pct(ref.rms);
+  if (ref) tick.style.left = pct(ref.hi);
 
-  // compare the loudest average level with the reference
+  // compare the loudest note with the reference
   const cmp = $("#lvlCmp"), hint = $("#lvlHint");
-  cmp.classList.remove("ok", "far");
+  cmp.classList.remove("ok", "far", "near");
   if (!ref) {
     $("#lvlRefTxt").textContent = "Belum ada acuan";
     $("#lvlDelta").textContent = "–";
     hint.textContent = "Ukur patch pertama, lalu tekan Jadikan acuan.";
     return;
   }
-  $("#lvlRefTxt").textContent = `Acuan: RMS ${fmtDb(ref.rms)} dBFS, puncak ${fmtDb(ref.peak)} dBFS`;
-  if (!(M.rmsMax > 1e-5)) {
+  $("#lvlRefTxt").textContent = `Acuan: terendah ${fmtDb(ref.lo)} dBFS, tertinggi ${fmtDb(ref.hi)} dBFS`;
+  if (!(M.hi > 1e-5)) {
     $("#lvlDelta").textContent = "–";
     hint.textContent = stream ? "Petik beberapa nada untuk mengukur." : "Nyalakan mic lalu petik beberapa nada.";
     return;
   }
-  const d = toDb(M.rmsMax) - toDb(ref.rms), dp = toDb(M.peakMax) - toDb(ref.peak);
+  const d = toDb(M.hi) - toDb(ref.hi);
+  const dl = M.lo ? toDb(M.lo) - toDb(ref.lo) : null;
   $("#lvlDelta").textContent = `${sign(d)} dB`;
   cmp.classList.add(Math.abs(d) <= 1 ? "ok" : Math.abs(d) > 3 ? "far" : "near");
-  const extra = `RMS ${sign(d)} dB, puncak ${sign(dp)} dB`;
+  const extra = `tertinggi ${sign(d)} dB${dl == null ? "" : `, terendah ${sign(dl)} dB`}`;
   if (Math.abs(d) <= 1) hint.textContent = `Pas, kencangnya sama dengan acuan (${extra}).`;
   else hint.textContent = d > 0 ? `Lebih kencang dari acuan, turunkan level patch sekitar ${d.toFixed(1)} dB (${extra}).`
     : `Lebih pelan dari acuan, naikkan level patch sekitar ${(-d).toFixed(1)} dB (${extra}).`;
 }
 
 function resetLvl() {
-  Object.assign(M, { rms: 0, hold: 0, holdAt: 0, rmsMax: 0, peakMax: 0, clips: 0, wasClip: false });
+  Object.assign(M, { now: 0, hold: 0, holdAt: 0, lo: 0, hi: 0, notes: 0, inNote: false, notePk: 0, prev: 0, clips: 0, wasClip: false });
   paintLvl();
 }
 
 function setRef() {
-  if (!(M.rmsMax > 1e-5)) { toast("Belum ada sinyal. Nyalakan mic dan petik beberapa nada dulu."); return; }
-  ref = { rms: M.rmsMax, peak: M.peakMax };
+  if (!(M.hi > 1e-5)) { toast("Belum ada sinyal. Nyalakan mic dan petik beberapa nada dulu."); return; }
+  ref = { lo: M.lo || M.hi, hi: M.hi };
   store.set("tuner-lvl-ref", ref);
   paintLvl();
 }

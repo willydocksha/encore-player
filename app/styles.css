@@ -1039,7 +1039,8 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 /* frequency check */
 /* input check: level readouts, meter and comparison with a saved reference */
 .lvl-card { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-.lvl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lvl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 560px) { .lvl-grid { grid-template-columns: repeat(2, 1fr); } }
 .lvl-read { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .lvl-read small { font-size: .74rem; color: var(--muted); }
 .lvl-read b { font: 700 1.8rem/1.1 var(--f-display); font-variant-numeric: tabular-nums; }

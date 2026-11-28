@@ -570,8 +570,9 @@
         </section>
         <section class="card lvl-card" id="lvlCard" hidden>
           <div class="lvl-grid">
-            <div class="lvl-read"><small>Puncak</small><b id="lvlPeak">–</b><span>dBFS</span></div>
-            <div class="lvl-read"><small>Rata-rata (RMS)</small><b id="lvlRms">–</b><span>dBFS</span></div>
+            <div class="lvl-read"><small>Sekarang</small><b id="lvlPeak">–</b><span>dBFS</span></div>
+            <div class="lvl-read"><small>Terendah</small><b id="lvlLo">–</b><span>dBFS · <i id="lvlNotes">0</i> nada</span></div>
+            <div class="lvl-read"><small>Tertinggi</small><b id="lvlHi">–</b><span>dBFS</span></div>
             <div class="lvl-read"><small>Clip</small><b id="lvlClip">0</b><span>kali</span></div>
           </div>
           <div class="lvl-meter" id="lvlMeter">
@@ -590,7 +591,7 @@
             <button class="btn" type="button" id="lvlReset">Reset ukur</button>
             <button class="link-btn" type="button" id="lvlClearRef"><svg><use href="#i-trash"/></svg> Hapus acuan</button>
           </div>
-          <p class="ear-small">Cara: pilih input Ampero, nyalakan mic, lalu petik beberapa nada dengan kekuatan yang sama pada patch pertama. Tekan "Jadikan acuan". Ganti patch / efek, tekan "Reset ukur", petik lagi, dan lihat selisih dB-nya. Rata-rata dalam 1 dB dianggap sama kencang. Puncak di atas -3 dBFS rawan pecah, kecilkan level output patch.</p>
+          <p class="ear-small">Cara: pilih input Ampero, nyalakan mic, lalu petik beberapa nada dengan kekuatan yang sama pada patch pertama. Tekan "Jadikan acuan". Ganti patch / efek, tekan "Reset ukur", petik lagi, dan lihat selisih dB-nya. Terendah dan tertinggi adalah puncak nada paling pelan dan paling kencang yang kamu petik sejak reset. Keduanya dibandingkan dengan acuan, selisih dalam 1 dB dianggap sama. Di atas -3 dBFS rawan pecah, kecilkan level output patch.</p>
         </section>
         <section class="card spec-card" id="specCard" hidden>
           <div class="spec-head">
