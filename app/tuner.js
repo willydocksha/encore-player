@@ -35,6 +35,10 @@ let micId = store.get("tuner-mic", ""); // chosen input device, "" = browser def
 let raw = null; // reused time domain buffer
 let level = 0; // eased input peak, 0..1
 
+// input check: loudest values since the last reset, plus an optional saved reference
+const M = { rms: 0, hold: 0, holdAt: 0, rmsMax: 0, peakMax: 0, clips: 0, wasClip: false };
+let ref = store.get("tuner-lvl-ref", null); // { rms, peak } linear values
+
 const midiToHz = (m) => a4 * 2 ** ((m - 69) / 12);
 const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / a4);
 const noteName = (m) => NAMES[((m % 12) + 12) % 12];
@@ -178,6 +182,7 @@ function loop() {
   level = pk > level ? pk : level * 0.92;
   paintLevel();
   let hz = 0;
+  if (mode === "level") { measure(now); return; }
   // every other frame is enough and keeps phones cool; skip while our own reference tone plays
   if (tick++ % 2 === 0 && now > toneUntil) {
     hz = detect(raw, ctx.sampleRate);
@@ -193,6 +198,86 @@ function loop() {
   }
   if (mode === "spec") specFrame(analyser, ctx.sampleRate, Math.sqrt(sq / 1024), hz, now);
   else paint(now);
+}
+
+// ------------------------------------------------------------------ input check
+
+const toDb = (v) => (v > 1e-5 ? 20 * Math.log10(v) : -Infinity);
+const fmtDb = (v) => (v > 1e-5 ? toDb(v).toFixed(1) : "–");
+const sign = (d) => `${d > 0 ? "+" : ""}${d.toFixed(1)}`;
+const pct = (v) => `${Math.max(0, Math.min(100, ((toDb(v) + 60) / 60) * 100))}%`;
+
+// one frame: rms over the newest ~85 ms, peak, clip count and the loudest values so far
+function measure(now) {
+  const n = 4096;
+  let sq = 0, pk = 0;
+  for (let i = raw.length - n; i < raw.length; i++) { const v = raw[i]; sq += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); }
+  const rms = Math.sqrt(sq / n);
+  M.rms = rms > M.rms ? rms : M.rms * 0.9 + rms * 0.1;
+  // peak hold: sticks for 1.5 s, then falls
+  if (pk >= M.hold) { M.hold = pk; M.holdAt = now; } else if (now - M.holdAt > 1500) M.hold *= 0.95;
+  M.rmsMax = Math.max(M.rmsMax, rms);
+  M.peakMax = Math.max(M.peakMax, pk);
+  // count each clip once, not every frame it stays pinned
+  const clip = pk >= 0.99;
+  if (clip && !M.wasClip) M.clips++;
+  M.wasClip = clip;
+  paintLvl();
+}
+
+function paintLvl() {
+  if (!$("#lvlCard")) return;
+  $("#lvlPeak").textContent = fmtDb(M.peakMax);
+  $("#lvlRms").textContent = fmtDb(M.rmsMax);
+  $("#lvlClip").textContent = M.clips;
+  $("#lvlPeak").parentElement.classList.toggle("hot", toDb(M.peakMax) > -3);
+  $("#lvlRmsBar").style.width = pct(M.rms);
+  $("#lvlMeter").classList.toggle("hot", toDb(M.hold) > -3);
+  $("#lvlHold").style.left = pct(M.hold);
+  const tick = $("#lvlRefTick");
+  tick.hidden = !ref;
+  if (ref) tick.style.left = pct(ref.rms);
+
+  // compare the loudest average level with the reference
+  const cmp = $("#lvlCmp"), hint = $("#lvlHint");
+  cmp.classList.remove("ok", "far");
+  if (!ref) {
+    $("#lvlRefTxt").textContent = "Belum ada acuan";
+    $("#lvlDelta").textContent = "–";
+    hint.textContent = "Ukur patch pertama, lalu tekan Jadikan acuan.";
+    return;
+  }
+  $("#lvlRefTxt").textContent = `Acuan: RMS ${fmtDb(ref.rms)} dBFS, puncak ${fmtDb(ref.peak)} dBFS`;
+  if (!(M.rmsMax > 1e-5)) {
+    $("#lvlDelta").textContent = "–";
+    hint.textContent = stream ? "Petik beberapa nada untuk mengukur." : "Nyalakan mic lalu petik beberapa nada.";
+    return;
+  }
+  const d = toDb(M.rmsMax) - toDb(ref.rms), dp = toDb(M.peakMax) - toDb(ref.peak);
+  $("#lvlDelta").textContent = `${sign(d)} dB`;
+  cmp.classList.add(Math.abs(d) <= 1 ? "ok" : Math.abs(d) > 3 ? "far" : "near");
+  const extra = `RMS ${sign(d)} dB, puncak ${sign(dp)} dB`;
+  if (Math.abs(d) <= 1) hint.textContent = `Pas, kencangnya sama dengan acuan (${extra}).`;
+  else hint.textContent = d > 0 ? `Lebih kencang dari acuan, turunkan level patch sekitar ${d.toFixed(1)} dB (${extra}).`
+    : `Lebih pelan dari acuan, naikkan level patch sekitar ${(-d).toFixed(1)} dB (${extra}).`;
+}
+
+function resetLvl() {
+  Object.assign(M, { rms: 0, hold: 0, holdAt: 0, rmsMax: 0, peakMax: 0, clips: 0, wasClip: false });
+  paintLvl();
+}
+
+function setRef() {
+  if (!(M.rmsMax > 1e-5)) { toast("Belum ada sinyal. Nyalakan mic dan petik beberapa nada dulu."); return; }
+  ref = { rms: M.rmsMax, peak: M.peakMax };
+  store.set("tuner-lvl-ref", ref);
+  paintLvl();
+}
+
+function clearRef() {
+  ref = null;
+  store.set("tuner-lvl-ref", null);
+  paintLvl();
 }
 
 // ------------------------------------------------------------------ reference tone
@@ -313,13 +398,14 @@ function render() {
   btn.classList.toggle("primary", !stream);
 
   // mode: tuner card vs frequency check card
-  const spec = mode === "spec";
+  const spec = mode === "spec", lvl = mode === "level";
   $$("#tunerMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
   $("#tunerWrap").classList.toggle("wide", spec);
-  insts.hidden = spec;
-  $(".tuner-card").hidden = spec;
+  insts.hidden = spec || lvl;
+  $(".tuner-card").hidden = spec || lvl;
   $("#specCard").hidden = !spec;
-  if (spec) drawSpec(); else paint(performance.now());
+  $("#lvlCard").hidden = !lvl;
+  if (spec) drawSpec(); else if (lvl) paintLvl(); else paint(performance.now());
 }
 
 function setMode(m) {
@@ -352,6 +438,9 @@ export function initTuner() {
   // plugging in an interface (ampero, ...) shows up right away
   navigator.mediaDevices?.addEventListener?.("devicechange", listMics);
   $("#tunerToggle").onclick = () => (stream ? stop() : start());
+  $("#lvlSetRef").onclick = setRef;
+  $("#lvlReset").onclick = resetLvl;
+  $("#lvlClearRef").onclick = clearRef;
   $("#tunerA4Minus").onclick = () => setA4(a4 - 1);
   $("#tunerA4Plus").onclick = () => setA4(a4 + 1);
   $("#tunerA4").onclick = () => setA4(440);
@@ -359,8 +448,9 @@ export function initTuner() {
   window.addEventListener("hashchange", () => { if (router.current !== "tuner") stop(); });
   onKeys("tuner", (e) => {
     if (e.code === "Space") { e.preventDefault(); stream ? stop() : start(); return; }
-    if (e.key === "t" || e.key === "T") { setMode(mode === "spec" ? "tune" : "spec"); return; }
-    if (mode === "spec") return;
+    if (e.key === "t" || e.key === "T") { setMode(mode === "tune" ? "spec" : mode === "spec" ? "level" : "tune"); return; }
+    if (mode === "level" && (e.key === "r" || e.key === "R")) { resetLvl(); return; }
+    if (mode !== "tune") return;
     const n = +e.key;
     if (n >= 1 && n <= inst.strings.length) $$("#tunerStrings .tuner-string")[inst.strings.length - n].click();
   });

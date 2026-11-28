@@ -532,6 +532,7 @@
         <div class="seg tuner-mode" id="tunerMode">
           <button type="button" data-mode="tune">Tuner</button>
           <button type="button" data-mode="spec">Cek frekuensi</button>
+          <button type="button" data-mode="level">Cek input</button>
         </div>
         <section class="card tuner-input">
           <label class="tuner-mic" title="Sumber suara. Pakai Ampero / audio interface kalau bass dicolok lewat USB.">
@@ -566,6 +567,30 @@
               <button class="icon-btn" type="button" id="tunerA4Plus" title="Naikkan nada acuan"><svg><use href="#i-up"/></svg></button>
             </div>
           </div>
+        </section>
+        <section class="card lvl-card" id="lvlCard" hidden>
+          <div class="lvl-grid">
+            <div class="lvl-read"><small>Puncak</small><b id="lvlPeak">–</b><span>dBFS</span></div>
+            <div class="lvl-read"><small>Rata-rata (RMS)</small><b id="lvlRms">–</b><span>dBFS</span></div>
+            <div class="lvl-read"><small>Clip</small><b id="lvlClip">0</b><span>kali</span></div>
+          </div>
+          <div class="lvl-meter" id="lvlMeter">
+            <i class="rms" id="lvlRmsBar"></i>
+            <s class="hold" id="lvlHold" title="Puncak tertahan"></s>
+            <u class="ref" id="lvlRefTick" title="Level acuan" hidden></u>
+          </div>
+          <div class="lvl-scale"><span>-60</span><span>-48</span><span>-36</span><span>-24</span><span>-12</span><span>0</span></div>
+          <div class="lvl-cmp" id="lvlCmp">
+            <small id="lvlRefTxt">Belum ada acuan</small>
+            <b id="lvlDelta">–</b>
+            <p class="tuner-hint" id="lvlHint"></p>
+          </div>
+          <div class="lvl-actions">
+            <button class="btn primary" type="button" id="lvlSetRef">Jadikan acuan</button>
+            <button class="btn" type="button" id="lvlReset">Reset ukur</button>
+            <button class="link-btn" type="button" id="lvlClearRef"><svg><use href="#i-trash"/></svg> Hapus acuan</button>
+          </div>
+          <p class="ear-small">Cara: pilih input Ampero, nyalakan mic, lalu petik beberapa nada dengan kekuatan yang sama pada patch pertama. Tekan "Jadikan acuan". Ganti patch / efek, tekan "Reset ukur", petik lagi, dan lihat selisih dB-nya. Rata-rata dalam 1 dB dianggap sama kencang. Puncak di atas -3 dBFS rawan pecah, kecilkan level output patch.</p>
         </section>
         <section class="card spec-card" id="specCard" hidden>
           <div class="spec-head">

@@ -1037,6 +1037,28 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .tuner-level i { display: block; height: 100%; width: 0; background: var(--tune); border-radius: inherit; transition: width .05s linear; }
 .tuner-level.hot i { background: var(--danger); }
 /* frequency check */
+/* input check: level readouts, meter and comparison with a saved reference */
+.lvl-card { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.lvl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lvl-read { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.lvl-read small { font-size: .74rem; color: var(--muted); }
+.lvl-read b { font: 700 1.8rem/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.lvl-read span { font: .7rem var(--f-mono); color: var(--muted); }
+.lvl-read.hot b { color: var(--danger); }
+.lvl-meter { position: relative; height: 18px; border-radius: 9px; background: var(--surface-3); overflow: hidden; }
+.lvl-meter .rms { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--tune); border-radius: inherit; transition: width .05s linear; }
+.lvl-meter.hot .rms { background: var(--danger); }
+.lvl-meter .hold, .lvl-meter .ref { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; text-decoration: none; }
+.lvl-meter .hold { background: var(--ink); left: 0; }
+.lvl-meter .ref { background: var(--loop); left: 0; }
+.lvl-scale { display: flex; justify-content: space-between; margin-top: -8px; font: .68rem var(--f-mono); color: var(--muted); }
+.lvl-cmp { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.lvl-cmp small { font: .78rem var(--f-mono); color: var(--muted); }
+.lvl-cmp b { font: 700 2rem/1.1 var(--f-display); font-variant-numeric: tabular-nums; }
+.lvl-cmp.ok b { color: var(--tune); }
+.lvl-cmp.far b { color: var(--danger); }
+.lvl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
 .spec-card { padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 12px; }
 .spec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .spec-head b { font-family: var(--f-display); font-size: 1.05rem; margin-right: 10px; }
