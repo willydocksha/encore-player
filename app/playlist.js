@@ -662,10 +662,21 @@ function showEmptyPlayer() {
   render();
 }
 
+// a few seconds of silence (looped until the real source is ready)
+let silent = null;
+function silentURL() {
+  if (silent) return silent;
+  const sr = 8000, n = sr, b = new DataView(new ArrayBuffer(44 + n));
+  const w = (o, t) => [...t].forEach((c, k) => b.setUint8(o + k, c.charCodeAt(0)));
+  w(0, "RIFF"); b.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr, true);
+  b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, "data"); b.setUint32(40, n, true);
+  for (let k = 0; k < n; k++) b.setUint8(44 + k, 128);
+  return (silent = URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" })));
+}
+
 export function playIndex(i, autoplay = true) {
   if (i < 0 || i >= list.length) return;
-  // play() inside the click unlocks the element for the async source load below
-  if (autoplay && list[i].type !== "yt" && !audio.getAttribute("src")) audio.play().catch(() => {});
   if (idx >= 0 && idx !== i) history.push(idx);
   idx = i; save();
   const it = list[i];
@@ -691,6 +702,7 @@ export function playIndex(i, autoplay = true) {
     const setSrc = (src, offline) => {
       if (tok !== loadTok) return;
       $("#note").textContent = offline ? "Audio Google Drive · tersimpan offline" : "Audio Google Drive";
+      audio.loop = false;
       audio.src = src;
       // a clip starts at its own start time (youtube takes it as a player option instead)
       if (it.start) audio.addEventListener("loadedmetadata", () => { audio.currentTime = it.start; }, { once: true });
@@ -705,6 +717,9 @@ export function playIndex(i, autoplay = true) {
       }
     };
     const net = driveKey(it.id), ready = blobURLs.get(it.id);
+    // the source needs an async load: play silence inside the click so the browser keeps allowing
+    // this audio element to play (safari drops the click after async work); setSrc swaps it out
+    if (autoplay && !ready) { audio.src = silentURL(); audio.loop = true; audio.play().catch(() => {}); }
     if (ready) setSrc(ready, true);
     else if (cached.has(it.id)) cachedURL(it.id).then((u) => { if (u) blobURLs.set(it.id, u); setSrc(u || net, !!u); });
     // the encore app has it: copy it over first (local, quick) instead of streaming from drive
