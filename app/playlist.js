@@ -675,6 +675,13 @@ function silentURL() {
   return (silent = URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" })));
 }
 
+// show failures on screen (with the reason), so a screenshot is enough to report them
+function playFail(e) {
+  if (e?.name === "AbortError") return; // a newer load replaced this one
+  showMsg(`Tidak bisa memutar otomatis (${e?.name || "error"}: ${e?.message || ""}). Tekan Play.`);
+}
+function stepFail(e) { console.error(e); showMsg(`Error: ${String(e?.stack || e).split("\n").slice(0, 2).join(" ← ").slice(0, 220)}`); }
+
 export function playIndex(i, autoplay = true) {
   if (i < 0 || i >= list.length) return;
   if (idx >= 0 && idx !== i) history.push(idx);
@@ -712,7 +719,7 @@ export function playIndex(i, autoplay = true) {
       if (autoplay) {
         eqWake();
         // source loads async, so the click may no longer count: retry once the audio is ready
-        const go = () => { if (tok === loadTok) audio.play().catch(() => {}); };
+        const go = () => { if (tok === loadTok) audio.play().catch(playFail); };
         audio.play().catch(() => audio.addEventListener("canplay", go, { once: true }));
       }
     };
@@ -726,7 +733,10 @@ export function playIndex(i, autoplay = true) {
     else if (onApp.has(it.id)) cacheDrive(it.id).then(async (ok) => { const u = ok ? await cachedURL(it.id) : null; if (u) blobURLs.set(it.id, u); setSrc(u || net, !!u); });
     else setSrc(net, false);
   }
-  prepareAround(); paintEq(); normTrack(); paintPitch(); applyPitch();
+  // one failing step must not leave the queue out of sync with the player
+  for (const f of [prepareAround, paintEq, normTrack, paintPitch, applyPitch]) {
+    try { const r = f(); if (r?.catch) r.catch(stepFail); } catch (e) { stepFail(e); }
+  }
   renderQueue(); render(); updateMediaSession();
   $("#queue .q-item.cur")?.scrollIntoView({ block: "nearest" });
 }
