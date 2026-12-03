@@ -715,7 +715,8 @@ export function playIndex(i, autoplay = true) {
       if (it.start) audio.addEventListener("loadedmetadata", () => { audio.currentTime = it.start; }, { once: true });
       audio.preservesPitch = true;
       audio.playbackRate = rate; audio.defaultPlaybackRate = rate;
-      audio.volume = vol() / 100;
+      // volume above 100% is a web audio boost: the element itself only takes 0..1
+      P.setVol(vol());
       if (autoplay) {
         eqWake();
         // source loads async, so the click may no longer count: retry once the audio is ready
