@@ -664,6 +664,8 @@ function showEmptyPlayer() {
 
 export function playIndex(i, autoplay = true) {
   if (i < 0 || i >= list.length) return;
+  // play() inside the click unlocks the element for the async source load below
+  if (autoplay && list[i].type !== "yt" && !audio.getAttribute("src")) audio.play().catch(() => {});
   if (idx >= 0 && idx !== i) history.push(idx);
   idx = i; save();
   const it = list[i];
@@ -695,7 +697,12 @@ export function playIndex(i, autoplay = true) {
       audio.preservesPitch = true;
       audio.playbackRate = rate; audio.defaultPlaybackRate = rate;
       audio.volume = vol() / 100;
-      if (autoplay) { eqWake(); audio.play().catch(() => {}); }
+      if (autoplay) {
+        eqWake();
+        // source loads async, so the click may no longer count: retry once the audio is ready
+        const go = () => { if (tok === loadTok) audio.play().catch(() => {}); };
+        audio.play().catch(() => audio.addEventListener("canplay", go, { once: true }));
+      }
     };
     const net = driveKey(it.id), ready = blobURLs.get(it.id);
     if (ready) setSrc(ready, true);

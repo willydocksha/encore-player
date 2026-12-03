@@ -923,6 +923,27 @@ https://youtu.be/…"></textarea>
   </form>
 </dialog>
 
+<!-- song already has a breakdown: open it, or analyze again -->
+<dialog class="sheet small" id="redoDialog">
+  <form method="dialog" class="sheet-inner">
+    <header class="sheet-head">
+      <h2>Lagu ini sudah dianalisis</h2>
+      <button class="icon-btn" value="cancel" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+    </header>
+    <p class="mode-song" id="redoSong"></p>
+    <div class="mode-opts">
+      <button class="mode-opt last" value="open">
+        <svg><use href="#i-bass"/></svg>
+        <span><b>Buka Breakdown</b><small>Langsung ke hasil yang sudah ada.</small></span>
+      </button>
+      <button class="mode-opt" value="redo">
+        <svg><use href="#i-refresh"/></svg>
+        <span><b>Breakdown ulang</b><small>Pilih mode dan bagian yang dianalisis, lalu diproses lagi. Hasil lama tetap ada sampai yang baru selesai.</small></span>
+      </button>
+    </div>
+  </form>
+</dialog>
+
 <!-- after clicking download: the first-open steps, since the app is not signed -->
 <dialog class="sheet small" id="getDialog">
   <form method="dialog" class="sheet-inner">

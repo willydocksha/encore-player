@@ -91,6 +91,43 @@ window.addEventListener("drop", (e) => {
 // stem / midi file of a finished song, served by the app
 const fileUrl = (id, name) => server.url(`/api/jobs/${id}/files/${encodeURIComponent(name)}`);
 
+// finished job of the same video / drive file, if any
+async function findDone(p) {
+  try {
+    const list = await api("/api/jobs");
+    return list.find((j) => {
+      const q = j.status === "done" && j.url ? parseLink(j.url) : null;
+      return q && q.type === p.type && q.id === p.id;
+    });
+  } catch { return null; }
+}
+
+// "open" | "redo" | null when closed
+async function askOpenOrRedo(title) {
+  const d = $("#redoDialog");
+  $("#redoSong").textContent = title || "";
+  d.returnValue = "";
+  d.showModal();
+  d.querySelector('.mode-opt[value="open"]').focus();
+  const v = await new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue), { once: true }));
+  return v === "open" || v === "redo" ? v : null;
+}
+
+// pick mode + parts, then process the saved song again
+async function redoJob(j) {
+  const mode = await pickMode(j.title);
+  if (!mode) return false;
+  try {
+    await api(`/api/jobs/${j.id}/reanalyze?mode=${mode}&parts=${encodeURIComponent(getParts())}`, { method: "POST" });
+    toast(`Breakdown ulang masuk antrian: ${j.title}`, { action: "Lihat", onAction: () => router.go("#/breakdown") });
+    poll();
+    return true;
+  } catch (ex) {
+    toast(ex.message, { error: true });
+    return false;
+  }
+}
+
 // create a job for a link; the app returns the existing one for a known file
 export async function submitLink(url, title) {
   if (!server.bass) {
@@ -102,6 +139,14 @@ export async function submitLink(url, title) {
   if (p.type === "yt" && !server.youtube) {
     toast("Link YouTube belum bisa diproses. Upload file audionya atau pakai link Google Drive.", { error: true, ms: 7000 });
     return false;
+  }
+  // a finished song: open it, or analyze again
+  const done = await findDone(p);
+  if (done) {
+    const c = await askOpenOrRedo(done.title || title || url);
+    if (!c) return false;
+    if (c === "open") { router.go(`#/breakdown/${done.id}`); return true; }
+    return redoJob(done);
   }
   // ask the mode for this song only
   const mode = await pickMode(title || url);
