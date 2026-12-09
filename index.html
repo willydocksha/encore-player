@@ -172,6 +172,8 @@
             </div>
 
             <div id="lpSections" class="sections" role="toolbar" aria-label="Bagian lagu" hidden></div>
+            <!-- user markers (a, b, c...) inside one recording: hover shows the name, click jumps there -->
+            <div id="lpMarks" class="marks" role="toolbar" aria-label="Penanda lagu" hidden></div>
             <div class="seek" id="bar" role="slider" aria-label="Posisi lagu" tabindex="0">
               <div class="seek-track"></div>
               <div class="seek-loop" id="loopzone"><span class="ab-handle" data-h="A">A</span><span class="ab-handle" data-h="B">B</span></div>
@@ -224,6 +226,14 @@
                 <button type="button" id="clearAB" title="Hapus loop (C)" aria-label="Hapus loop"><svg><use href="#i-x"/></svg></button>
               </div>
               <p class="tool-hint">Geser penanda A/B di progress bar untuk merapikan loop.</p>
+            </div>
+            <div class="card tool marks-tool">
+              <div class="tool-head">
+                <h3>Penanda lagu</h3>
+                <button class="pill" type="button" id="addMark" title="Tandai posisi sekarang (T)"><svg><use href="#i-plus"/></svg>Tandai di sini</button>
+              </div>
+              <ol class="mark-list" id="markList"></ol>
+              <p class="tool-hint" id="markHint">Rekaman latihan berisi banyak lagu? Putar, lalu tekan Tandai di awal tiap lagu. Penanda tampil sebagai A, B, C di atas progress bar dan di antrian.</p>
             </div>
             <div class="card tool eq">
               <div class="tool-head">

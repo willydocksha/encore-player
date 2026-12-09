@@ -7,7 +7,7 @@ import { pitchNode, fmtSemis, clampSemis } from "./pitch.js";
 import { startShare, stopShare, share, shareUrl, qrSvg, receiveShare } from "./playlistshare.js";
 
 const audio = $("#audio");
-let list = store.get("lp-playlist", []); // [{url,type,id,start,title,note,bad}]
+let list = store.get("lp-playlist", []); // [{url,type,id,start,title,note,bad,marks:[{t,name}]}]
 let idx = store.get("lp-index", -1);
 let repeat = store.get("lp-repeat", "off"); // off | all | one
 let shuffle = store.get("lp-shuffle", false);
@@ -485,7 +485,7 @@ function relink(i) {
     const name = $("#relinkName").value.trim();
     const sameLink = p.type === it.type && p.id === it.id;
     if (sameLink && !name) return;
-    const item = { url, ...p, title: name || (sameLink ? it.title : null), note: it.note };
+    const item = { url, ...p, title: name || (sameLink ? it.title : null), note: it.note, ...(sameLink && it.marks ? { marks: it.marks } : {}) };
     list[i] = item;
     if (i === idx) playIndex(i, isPlaying());
     save(); renderQueue();
@@ -531,6 +531,7 @@ function renderQueue() {
     if (it.type === "drive" && hasCache) { const d = el("span", "q-dl"); d.dataset.dl = it.id; paintDl(d, it.id); sub.append(d); }
     if (it.note) sub.append(el("span", "q-note", it.note));
     body.append(sub);
+    if (it.marks?.length) body.append(markChips(it, i));
     const acts = el("span", "q-acts");
     if (canBreakdown(it)) {
       const b = el("button", "icon-btn bass");
@@ -682,7 +683,8 @@ function playFail(e) {
 }
 function stepFail(e) { console.error(e); showMsg(`Error: ${String(e?.stack || e).split("\n").slice(0, 2).join(" ← ").slice(0, 220)}`); }
 
-export function playIndex(i, autoplay = true) {
+// at: start somewhere else than the song start (a marker)
+export function playIndex(i, autoplay = true, at = null) {
   if (i < 0 || i >= list.length) return;
   if (idx >= 0 && idx !== i) history.push(idx);
   idx = i; save();
@@ -697,12 +699,14 @@ export function playIndex(i, autoplay = true) {
   $("#nowNote").hidden = !it.note;
   fetchTitle(it);
   loadSections(it);
+  paintMarks();
+  const from = at ?? it.start ?? 0;
   if (autoplay) media.claim("playlist");
   const tok = ++loadTok;
   if (it.type === "yt") {
     audio.pause(); audio.removeAttribute("src"); audio.load();
     $("#media").className = "media";
-    loadYT(it, autoplay);
+    loadYT(it, autoplay, from);
   } else {
     if (ytReady) { try { yt.stopVideo(); } catch {} }
     $("#media").className = "media is-audio";
@@ -712,7 +716,7 @@ export function playIndex(i, autoplay = true) {
       audio.loop = false;
       audio.src = src;
       // a clip starts at its own start time (youtube takes it as a player option instead)
-      if (it.start) audio.addEventListener("loadedmetadata", () => { audio.currentTime = it.start; }, { once: true });
+      if (from) audio.addEventListener("loadedmetadata", () => { audio.currentTime = from; }, { once: true });
       audio.preservesPitch = true;
       audio.playbackRate = rate; audio.defaultPlaybackRate = rate;
       // volume above 100% is a web audio boost: the element itself only takes 0..1
@@ -742,17 +746,17 @@ export function playIndex(i, autoplay = true) {
   $("#queue .q-item.cur")?.scrollIntoView({ block: "nearest" });
 }
 
-function loadYT(it, autoplay) {
+function loadYT(it, autoplay, from = it.start || 0) {
   if (!window.YT || !YT.Player) {
-    pendingYT = [it, autoplay];
+    pendingYT = [it, autoplay, from];
     if (!ytApi) { ytApi = document.createElement("script"); ytApi.src = "https://www.youtube.com/iframe_api"; document.head.append(ytApi); }
-    window.onYouTubeIframeAPIReady = () => { const [a, b] = pendingYT; pendingYT = null; loadYT(a, b); };
+    window.onYouTubeIframeAPIReady = () => { const [a, b, c] = pendingYT; pendingYT = null; loadYT(a, b, c); };
     return;
   }
   if (!yt) {
     yt = new YT.Player("yt", {
       videoId: it.id,
-      playerVars: { start: it.start || 0, rel: 0, playsinline: 1, autoplay: autoplay ? 1 : 0, disablekb: 1 },
+      playerVars: { start: Math.floor(from), rel: 0, playsinline: 1, autoplay: autoplay ? 1 : 0, disablekb: 1 },
       events: {
         onReady: () => { ytReady = true; P.setRate(rate); P.setVol(vol()); if (autoplay) yt.playVideo(); },
         onStateChange: (e) => {
@@ -772,7 +776,7 @@ function loadYT(it, autoplay) {
     });
     return;
   }
-  const opts = { videoId: it.id, startSeconds: it.start || 0 };
+  const opts = { videoId: it.id, startSeconds: from };
   autoplay ? yt.loadVideoById(opts) : yt.cueVideoById(opts);
 }
 function ytTitle() {
@@ -1246,6 +1250,115 @@ function updateSections(t) {
   secIdx = i;
 }
 
+// ------------------------------------------------------------------ markers (a, b, c... inside one recording, e.g. a full rehearsal)
+// stored on the playlist item as marks: [{t, name}], sorted by time, so they travel with saved/shared playlists
+const marksBox = $("#lpMarks");
+const letter = (i) => String.fromCharCode(65 + (i % 26));
+const markName = (m, i) => m.name || `Lagu ${i + 1}`;
+const curMarks = () => cur?.marks || [];
+const markAt = (marks, t) => { let i = -1; marks.forEach((m, j) => { if (m.t <= t + 0.05) i = j; }); return i; };
+let marksDur = 0, markNow = -1, focusMark = -1;
+
+// write a changed marker list back to the current song
+function setMarks(marks) {
+  if (!cur) return;
+  marks.sort((a, b) => a.t - b.t);
+  if (marks.length) cur.marks = marks; else delete cur.marks;
+  save(); renderQueue(); paintMarks();
+}
+function addMark() {
+  if (!cur) return;
+  const t = Math.round(P.time() * 10) / 10;
+  const marks = [...curMarks()];
+  if (marks.some((m) => Math.abs(m.t - t) < 1)) { toast("Sudah ada penanda di sini"); return; }
+  marks.push({ t, name: "" });
+  marks.sort((a, b) => a.t - b.t);
+  focusMark = marks.findIndex((m) => m.t === t);
+  setMarks(marks);
+  toast(`Penanda ${letter(focusMark < 0 ? marks.length - 1 : focusMark)} di ${fmtTime(t)}, ketik namanya`, { ms: 2000 });
+}
+$("#addMark").onclick = addMark;
+
+// jump to a marker; another song first loads and starts right there
+function playMark(i, t) {
+  if (i === idx && cur) { P.seek(t); P.play(); render(); }
+  else playIndex(i, true, t);
+}
+
+// small letter chips under a song in the queue (hover shows the name)
+function markChips(it, i) {
+  const box = el("div", "q-marks");
+  it.marks.forEach((m, j) => {
+    const b = el("button", "q-mark", letter(j));
+    b.type = "button";
+    b.title = `${markName(m, j)} · ${fmtTime(m.t)}`;
+    b.setAttribute("aria-label", `Putar ${markName(m, j)} mulai ${fmtTime(m.t)}`);
+    b.onclick = (e) => { e.stopPropagation(); playMark(i, m.t); };
+    box.append(b);
+  });
+  return box;
+}
+
+// strip above the seek bar plus the editable list in the card
+function paintMarks() {
+  const marks = curMarks(), d = P.dur();
+  marksDur = d; markNow = -1;
+  marksBox.replaceChildren();
+  marksBox.hidden = !marks.length || !d;
+  if (d) marks.forEach((m, j) => {
+    const b = el("button", "mark", letter(j));
+    b.type = "button";
+    b.title = `${markName(m, j)} · ${fmtTime(m.t)}`;
+    b.style.left = `${(m.t / d) * 100}%`;
+    b.onclick = () => { P.seek(m.t); render(); };
+    marksBox.append(b);
+  });
+  // card list: letter, time, name field, move to now, delete
+  const rows = marks.map((m, j) => {
+    const li = el("li", "mark-row");
+    const go = el("button", "pl-slot", letter(j));
+    go.type = "button"; go.title = `Lompat ke ${fmtTime(m.t)}`;
+    go.onclick = () => { P.seek(m.t); P.play(); render(); };
+    const time = el("span", "mark-time", fmtTime(m.t));
+    const inp = el("input", "mark-name");
+    inp.value = m.name; inp.placeholder = `Lagu ${j + 1}`; inp.maxLength = 60;
+    inp.setAttribute("aria-label", `Nama penanda ${letter(j)}`);
+    // typing a name must not trigger the player shortcuts
+    inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") inp.blur(); };
+    inp.onchange = () => { const l = curMarks().map((x) => ({ ...x })); if (!l[j]) return; l[j].name = inp.value.trim(); setMarks(l); };
+    const now = el("button", "icon-btn");
+    now.type = "button"; now.title = "Pindah ke posisi sekarang"; now.append(icon("refresh"));
+    now.onclick = () => { const l = curMarks().map((x) => ({ ...x })); l[j].t = Math.round(P.time() * 10) / 10; setMarks(l); };
+    const del = el("button", "icon-btn");
+    del.type = "button"; del.title = "Hapus penanda"; del.append(icon("x"));
+    del.onclick = () => {
+      const old = curMarks(), it = cur;
+      setMarks(old.filter((_, k) => k !== j));
+      toast(`Penanda ${letter(j)} dihapus`, { action: "Urungkan", onAction: () => { if (cur === it) setMarks([...old]); } });
+    };
+    li.append(go, time, inp, now, del);
+    return li;
+  });
+  $("#markList").replaceChildren(...rows);
+  $("#markList").hidden = !marks.length;
+  $("#markHint").hidden = marks.length > 0;
+  $("#addMark").disabled = !cur;
+  if (focusMark >= 0) { $$("#markList .mark-name")[focusMark]?.focus(); focusMark = -1; }
+}
+// repaint once the duration is known, and highlight the marker that is playing
+function updateMarks(t, d) {
+  if (!curMarks().length) return;
+  if (d && d !== marksDur) { paintMarks(); return; }
+  const i = markAt(curMarks(), t);
+  if (i === markNow) return;
+  marksBox.children[markNow]?.classList.remove("playing");
+  marksBox.children[i]?.classList.add("playing");
+  $$("#markList .mark-row")[markNow]?.classList.remove("playing");
+  $$("#markList .mark-row")[i]?.classList.add("playing");
+  $$("#queue .q-item.cur .q-mark").forEach((b, k) => b.classList.toggle("playing", k === i));
+  markNow = i;
+}
+
 // ------------------------------------------------------------------ seek bar
 const bar = $("#bar");
 let dragging = false, abDrag = null;
@@ -1291,6 +1404,7 @@ function render(pOverride) {
   $("#cur").textContent = fmtTime(pOverride != null ? pOverride * d : t);
   $("#dur").textContent = fmtTime(d);
   updateSections(pOverride != null ? pOverride * d : t);
+  updateMarks(pOverride != null ? pOverride * d : t, d);
   const pl = !!isPlaying();
   if (pl !== lastPlaying) {
     lastPlaying = pl;
@@ -1333,7 +1447,7 @@ onKeys("playlist", (e) => {
     j: () => P.seek(P.time() - 10), l: () => P.seek(P.time() + 10),
     "[": () => applyRate(rate - 0.05), "]": () => applyRate(rate + 0.05),
     "-": () => setPitch(songPitch() - 1), "=": () => setPitch(songPitch() + 1), "+": () => setPitch(songPitch() + 1),
-    a: setA, b: setB, c: clearAB, m: () => setMuted(!muted),
+    a: setA, b: setB, c: clearAB, t: addMark, m: () => setMuted(!muted),
     arrowup: () => nudgeVol(5), arrowdown: () => nudgeVol(-5),
   }[e.key.toLowerCase()];
   // a focused range slider already handles its own arrows
@@ -1512,7 +1626,8 @@ onRemote((keys) => {
   paintModes();
   setName(store.get("lp-name", null));
   const same = list.findIndex((x) => `${x.type}:${x.id}` === playing);
-  if (same >= 0) idx = same;
+  // same song keeps playing, but take its new data (markers edited on the other page)
+  if (same >= 0) { idx = same; cur = list[same]; paintMarks(); }
   else {
     idx = Math.min(Math.max(store.get("lp-index", 0), 0), list.length - 1);
     if (!list.length) showEmptyPlayer();

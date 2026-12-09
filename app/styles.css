@@ -1354,3 +1354,35 @@ button.sync-choice:hover { border-color: var(--metro); }
 .site-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .site-links a { color: var(--muted); text-decoration: none; }
 .site-links a:hover { color: var(--ink); text-decoration: underline; }
+
+/* markers inside one recording (a, b, c...): pins above the seek bar, chips in the queue, list in the card */
+.marks { position: relative; height: 24px; margin: 8px 12px 0; }
+.mark {
+  position: absolute; top: 0; transform: translateX(-50%); width: 22px; height: 20px; padding: 0;
+  border: 1px solid color-mix(in srgb, var(--loop) 45%, transparent); border-radius: 6px;
+  background: color-mix(in srgb, var(--loop) 14%, var(--surface)); color: var(--loop);
+  font: 600 .72rem var(--f-mono); cursor: pointer;
+}
+.mark::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 8px; background: var(--loop); opacity: .6; }
+.mark:hover { background: color-mix(in srgb, var(--loop) 26%, var(--surface)); z-index: 1; }
+.mark.playing { background: var(--loop); border-color: var(--loop); color: #fff; }
+.marks:not([hidden]) + .seek { margin-top: 0; }
+.q-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.q-mark {
+  min-width: 22px; height: 20px; padding: 0 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink); font: 600 .7rem var(--f-mono); cursor: pointer;
+}
+.q-mark:hover { border-color: var(--loop); color: var(--loop); }
+.q-mark.playing { background: var(--loop); border-color: var(--loop); color: #fff; }
+.tools .tool.marks-tool { grid-column: 1 / -1; }
+.marks-tool .tool-head .pill { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; padding: 5px 12px; }
+.marks-tool .tool-head .pill svg { width: 14px; height: 14px; }
+.mark-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
+.mark-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 10px; }
+.mark-row.playing { background: var(--loop-soft); }
+.mark-row .pl-slot { flex: none; }
+.mark-time { flex: none; width: 44px; font: .8rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.mark-name { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: .88rem; }
+.mark-name:focus { outline: none; border-color: var(--accent); }
+.mark-row .icon-btn { flex: none; width: 28px; height: 28px; color: var(--muted); }
+.mark-row .icon-btn svg { width: 15px; height: 15px; }
