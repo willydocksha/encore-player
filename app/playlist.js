@@ -12,6 +12,8 @@ let idx = store.get("lp-index", -1);
 let repeat = store.get("lp-repeat", "off"); // off | all | one
 let shuffle = store.get("lp-shuffle", false);
 let autonext = store.get("lp-autonext", true);
+let resumeOn = store.get("lp-resume-on", true); // back to a song you left: continue where it was
+const resumePos = store.get("lp-resume", {}); // song key -> seconds
 let rate = store.get("lp-rate", 1);
 let cur = null;
 let yt = null, ytReady = false, ytApi = null, pendingYT = null;
@@ -683,10 +685,27 @@ function playFail(e) {
 }
 function stepFail(e) { console.error(e); showMsg(`Error: ${String(e?.stack || e).split("\n").slice(0, 2).join(" ← ").slice(0, 220)}`); }
 
+// resume positions: one per song (a clip of the same link counts as its own song)
+const posKey = (it) => `${it.type}:${it.id}:${it.start || 0}`;
+function rememberPos(it) {
+  const d = P.dur(), t = P.time();
+  if (!d) return; // not loaded yet: keep what we had
+  const k = posKey(it), end = it.end || d;
+  // near the start or the end there is nothing to continue
+  if (t < (it.start || 0) + 3 || t > end - 5) delete resumePos[k];
+  else resumePos[k] = Math.round(t * 10) / 10;
+  // keep the list small: the 60 most recently left songs
+  const keys = Object.keys(resumePos);
+  if (keys.length > 60) keys.slice(0, keys.length - 60).forEach((x) => delete resumePos[x]);
+  store.set("lp-resume", resumePos);
+}
+
 // at: start somewhere else than the song start (a marker)
 export function playIndex(i, autoplay = true, at = null) {
   if (i < 0 || i >= list.length) return;
   if (idx >= 0 && idx !== i) history.push(idx);
+  // remember where the song we leave was, so coming back can continue there
+  if (cur) rememberPos(cur);
   idx = i; save();
   const it = list[i];
   cur = it;
@@ -700,7 +719,9 @@ export function playIndex(i, autoplay = true, at = null) {
   fetchTitle(it);
   loadSections(it);
   paintMarks();
-  const from = at ?? it.start ?? 0;
+  const back = at == null && resumeOn ? resumePos[posKey(it)] : null;
+  const from = at ?? back ?? it.start ?? 0;
+  if (back != null && autoplay) toast(`Lanjut dari ${fmtTime(back)}`, { ms: 3000, action: "Dari awal", onAction: () => { if (cur === it) P.seek(it.start || 0); } });
   if (autoplay) media.claim("playlist");
   const tok = ++loadTok;
   if (it.type === "yt") {
@@ -835,6 +856,7 @@ function prevTrack() {
   if (shuffle) history.length = h;
 }
 function stop() {
+  if (cur) { delete resumePos[posKey(cur)]; store.set("lp-resume", resumePos); }
   P.pause();
   if (cur) P.seek(cur.start || 0);
   if (cur?.type === "yt" && ytReady) yt.stopVideo();
@@ -857,6 +879,9 @@ function paintModes() {
   $("#shuffle").classList.toggle("on", shuffle);
   $("#shuffle").title = "Acak: " + (shuffle ? "nyala" : "mati");
   $("#autonext").classList.toggle("on", autonext);
+  $("#resumeBtn").classList.toggle("on", resumeOn);
+  $("#resumeBtn").setAttribute("aria-pressed", String(resumeOn));
+  store.set("lp-resume-on", resumeOn);
   store.set("lp-repeat", repeat); store.set("lp-shuffle", shuffle); store.set("lp-autonext", autonext);
 }
 const cycleRepeat = () => {
@@ -867,6 +892,10 @@ const cycleRepeat = () => {
 $("#repeat").onclick = cycleRepeat;
 $("#shuffle").onclick = () => { shuffle = !shuffle; history = []; played = new Set(); paintModes(); };
 $("#autonext").onclick = () => { autonext = !autonext; paintModes(); };
+$("#resumeBtn").onclick = () => {
+  resumeOn = !resumeOn; paintModes();
+  toast(resumeOn ? "Lagu yang ditinggal lanjut dari posisi terakhir" : "Lagu selalu mulai dari awal", { ms: 1800 });
+};
 
 function applyRate(r) {
   rate = Math.round(Math.min(2, Math.max(0.25, r)) * 100) / 100;
