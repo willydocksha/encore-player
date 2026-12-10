@@ -55,7 +55,8 @@ export function generateChart(bars, o) {
       flush();
       lines.push("");
       if (k !== key) { lines.push(k); key = k; }
-      label = s;
+      // a key change inside a part keeps going without its name again
+      label = s !== sec ? s : "";
       sec = s;
     }
     if (row.length === 4) flush();
