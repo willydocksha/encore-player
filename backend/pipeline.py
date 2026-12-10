@@ -1464,6 +1464,10 @@ SEC_MIN_BARS = 3  # shorter parts join a neighbour
 VOCAL_ON_DB = -22.0  # vocal frames above this (vs the loud vocal level) count as singing
 VOCAL_BAR = 0.3  # a bar or part sings when this share of its frames does
 INSTR_RUN = 3  # this many bars in a row without singing inside a part become their own part
+# bars and seconds without singing in a row that a finished result still splits off: intro / outro at the
+# song edges, interlude in between (longer, so a breath between two sung lines stays in its part)
+INSTR_EDGE = (2, 5.0)
+INSTR_MID = (4, 6.0)
 SECTION_NAMES = {"intro": "Intro", "verse": "Verse", "prechorus": "Pre-Chorus", "chorus": "Chorus",
                  "bridge": "Bridge", "interlude": "Interlude", "outro": "Outro"}
 
@@ -1668,6 +1672,80 @@ def song_bars(downbeats: list[float], duration: float) -> np.ndarray:
     return np.array(kept + [duration])
 
 
+def numbered(parts: list[dict]) -> list[dict]:
+    """[{t, kind}] -> [{t, kind, label}]: verse 1, verse 2, ... (a kind that occurs once has no number)."""
+    total = {k: sum(m["kind"] == k for m in parts) for k in SECTION_NAMES}
+    seen = dict.fromkeys(SECTION_NAMES, 0)
+    out = []
+    for m in parts:
+        k = m["kind"]
+        seen[k] += 1
+        out.append({"t": round(float(m["t"]), 3), "kind": k, "label": SECTION_NAMES[k] + (f" {seen[k]}" if total[k] > 1 else "")})
+    return out
+
+
+def bar_singing(vocal_path: Path, bars: np.ndarray) -> np.ndarray:
+    """share of each bar with singing, from the vocal stem alone (the same measure section_features uses)."""
+    y, _ = librosa.load(vocal_path, sr=SEC_SR, mono=True)
+    vdb = librosa.amplitude_to_db(librosa.feature.rms(y=y, hop_length=SEC_HOP)[0] + 1e-9)
+    sing = (vdb > np.percentile(vdb, 95) + VOCAL_ON_DB).astype(float)
+    edges = np.clip(librosa.time_to_frames(bars, sr=SEC_SR, hop_length=SEC_HOP), 0, len(sing) - 1)
+    return np.array([sing[a:max(b, a + 1)].mean() for a, b in zip(edges[:-1], edges[1:])])
+
+
+def split_instrumental(parts: list[dict], bars: np.ndarray, sing: np.ndarray) -> list[dict]:
+    """bars without singing that a part swallowed become their own part: intro before the first sung bar,
+    outro after the last one, interlude in between (both detectors miss a short 2 bar intro)."""
+    n = min(len(bars) - 1, len(sing))
+    if not parts or n < 2:
+        return parts
+    starts = np.array([p["t"] for p in parts])
+    # kind per bar: the part playing in the middle of the bar
+    kind = [parts[max(0, int(np.searchsorted(starts, (bars[i] + bars[i + 1]) / 2, side="right")) - 1)]["kind"]
+            for i in range(n)]
+    quiet = sing[:n] < VOCAL_BAR
+    if quiet.all():
+        return parts
+    added = [False] * n
+    i = 0
+    while i < n:
+        j = i
+        while j < n and quiet[j] == quiet[i]:
+            j += 1
+        edge = i == 0 or j == n
+        min_bars, min_sec = INSTR_EDGE if edge else INSTR_MID
+        if quiet[i] and j - i >= min_bars and bars[j] - bars[i] >= min_sec:
+            new = "intro" if i == 0 else "outro" if j == n else "interlude"
+            for b in range(i, j):
+                kind[b], added[b] = new, True
+        i = j
+    # a sliver (under 2 bars) left of a part next to a split-off run joins that run
+    i = 0
+    while i < n:
+        j = i
+        while j < n and kind[j] == kind[i] and added[j] == added[i]:
+            j += 1
+        if not added[i] and j - i < 2:
+            side = i - 1 if i > 0 and added[i - 1] else j if j < n and added[j] else None
+            if side is not None:
+                for b in range(i, j):
+                    kind[b], added[b] = kind[side], True
+        i = j
+    # where a part started inside a bar, kept when that part still starts there (the model's own time)
+    own = {}
+    for p in parts:
+        b = int(np.searchsorted(bars, p["t"], side="right")) - 1
+        if 0 <= b < n:
+            own[b] = p
+    # runs of one kind are one part; the first part starts the song
+    out = []
+    for i, k in enumerate(kind):
+        if not out or out[-1]["kind"] != k:
+            t = own[i]["t"] if i in own and own[i]["kind"] == k else float(bars[i])
+            out.append({"t": 0.0 if not out else t, "kind": k})
+    return out
+
+
 def detect_sections(stem_paths: dict[str, Path], downbeats: list[float], duration: float,
                     keys: list[dict] | None = None) -> list[dict]:
     """song parts [{t, kind, label}] in time order; each part runs until the next one (or the song end)."""
@@ -1683,16 +1761,8 @@ def detect_sections(stem_paths: dict[str, Path], downbeats: list[float], duratio
         if merged and merged[-1]["kind"] == k:
             continue
         merged.append({"bar": a, "kind": k, "group": g})
-    # numbered labels: verse 1, verse 2, ... (a kind that occurs once has no number)
-    total = {k: sum(m["kind"] == k for m in merged) for k in SECTION_NAMES}
-    seen = dict.fromkeys(SECTION_NAMES, 0)
-    out = []
-    for m in merged:
-        k = m["kind"]
-        seen[k] += 1
-        out.append({"t": round(float(bars[m["bar"]]), 3), "kind": k,
-                    "label": SECTION_NAMES[k] + (f" {seen[k]}" if total[k] > 1 else "")})
-    return out
+    parts = [{"t": float(bars[m["bar"]]), "kind": m["kind"]} for m in merged]
+    return numbered(split_instrumental(parts, bars, f["sing"]))
 
 
 # model labels -> the app's section kinds (breaks, instrumentals and solos are interludes)
@@ -1717,14 +1787,14 @@ def detect_sections_model(stem_paths: dict[str, Path], downbeats: list[float], d
         merged.append({"t": 0.0 if not merged else t, "kind": kind})
     if not merged:
         raise RuntimeError("model found no sections")
-    total = {k: sum(m["kind"] == k for m in merged) for k in SECTION_NAMES}
-    seen = dict.fromkeys(SECTION_NAMES, 0)
-    out = []
-    for m in merged:
-        k = m["kind"]
-        seen[k] += 1
-        out.append({"t": round(m["t"], 3), "kind": k, "label": SECTION_NAMES[k] + (f" {seen[k]}" if total[k] > 1 else "")})
-    return out
+    # the model folds a short instrumental intro / interlude into its neighbour: split it off by the vocal stem
+    vocals = stem_paths.get("vocals")
+    if vocals and Path(vocals).exists() and len(bars) > 2:
+        try:
+            merged = split_instrumental(merged, bars, bar_singing(Path(vocals), bars))
+        except Exception:
+            traceback.print_exc()
+    return numbered(merged)
 
 
 def detect_sections_best(stem_paths: dict[str, Path], downbeats: list[float], duration: float,
