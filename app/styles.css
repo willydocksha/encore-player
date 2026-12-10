@@ -179,8 +179,8 @@ code { font: .85em var(--f-mono); background: var(--surface-2); padding: 1px 5px
 .tour-dots i.on { background: var(--accent); width: 16px; border-radius: 3px; }
 .tour-nav { display: flex; gap: 6px; flex: none; }
 
-.main { min-width: 0; padding: calc(28px + env(safe-area-inset-top, 0px)) clamp(16px, 3vw, 40px) 48px; }
-.view { max-width: 1240px; margin: 0 auto; animation: fade-in .25s ease; }
+.main { min-width: 0; display: flex; flex-direction: column; padding: calc(28px + env(safe-area-inset-top, 0px)) clamp(16px, 3vw, 40px); }
+.view { width: 100%; max-width: 1240px; margin: 0 auto 36px; animation: fade-in .25s ease; }
 @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -1351,7 +1351,7 @@ button.sync-choice:hover { border-color: var(--metro); }
 .sync-join input::placeholder { text-transform: none; letter-spacing: 0; font: 400 .9rem var(--f-body); color: var(--muted); }
 
 /* footer links to the standalone feature pages (also helps search engines find them) */
-.site-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.site-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: auto; flex: none; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .site-links a { color: var(--muted); text-decoration: none; }
 .site-links a:hover { color: var(--ink); text-decoration: underline; }
 
