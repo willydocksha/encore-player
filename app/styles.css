@@ -285,7 +285,7 @@ select { background: var(--surface-2); border: 1px solid var(--line); border-rad
 .art-bars i:nth-child(2n) { animation-delay: -.4s; }
 .art-bars i:nth-child(3n) { animation-delay: -.7s; background: var(--bass); }
 
-.now { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; }
+.player .now { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; }
 .now-text { flex: 1; min-width: 0; }
 .now-meta { display: flex; align-items: center; gap: 8px; }
 .pos { font: .78rem var(--f-mono); color: var(--muted); }
@@ -704,7 +704,10 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   /* phones: part name above its bars, two bars per line */
   .chart-row { flex-direction: column; gap: 0; }
   .chart-label { flex: none; padding: 6px 0 0; font-weight: 600; }
+  /* read left to right, then down: every pair closes with its own bar line, rows of one part spaced apart */
   .chart-bar { flex-basis: 40%; }
+  .chart-bars .chart-bar:nth-child(2n) { border-right: 2px solid var(--line); }
+  .chart-row + .chart-row { margin-top: 8px; }
 }
 @media (max-width: 640px) {
   .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -860,7 +863,7 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   #openEditor svg { width: 16px; height: 16px; }
   .player { padding: 12px; }
   /* breakdown button moves up beside the source chip, so the title gets the full width below */
-  .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+  .player .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
   .now-text { display: contents; }
   .now-meta { grid-column: 1; grid-row: 1; }
   .bass-link { grid-column: 2; grid-row: 1; }
