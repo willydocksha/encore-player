@@ -12,15 +12,20 @@ const enabled = () => !onlineSite || store.get("sync-app", false);
 const endpoint = () => (onlineSite ? APP : "") + "/api/sync";
 const times = () => { try { return JSON.parse(localStorage.getItem("sync-times") || "{}"); } catch { return {}; } };
 
+// what the app holds per key (its time), from the last answer; empty until the first sync, so that one sends everything
+let acked = {};
+
 // local values that are newer than what the app has
 function outgoing() {
   const t = times();
   const out = {};
   for (const k of SYNC_KEYS) {
+    // saved before sync existed: oldest possible, so the shared copy wins if it has one
+    const kt = t[k] || 1;
+    if (kt <= (acked[k] || 0)) continue; // the app already has this one
     const raw = localStorage.getItem(k);
     if (raw == null) continue;
-    // saved before sync existed: oldest possible, so the shared copy wins if it has one
-    out[k] = { v: JSON.parse(raw), t: t[k] || 1 };
+    out[k] = { v: JSON.parse(raw), t: kt };
   }
   return out;
 }
@@ -44,13 +49,17 @@ async function syncNow(timeout = 4000) {
   paintChip();
   const t = times();
   const changed = [];
+  acked = {};
   for (const [k, item] of Object.entries(shared)) {
-    if (!SYNC_KEYS.includes(k) || item.t <= (t[k] || 0)) continue;
+    if (!SYNC_KEYS.includes(k)) continue;
+    acked[k] = item.t;
+    if (item.t <= (t[k] || 0)) continue;
     localStorage.setItem(k, JSON.stringify(item.v));
     t[k] = item.t;
     changed.push(k);
   }
-  localStorage.setItem("sync-times", JSON.stringify(t));
+  // only rewrite the times when something came in
+  if (changed.length) localStorage.setItem("sync-times", JSON.stringify(t));
   if (changed.length) listeners.forEach((fn) => fn(changed));
   return changed;
 }
@@ -105,5 +114,6 @@ setInterval(() => { if (!document.hidden) syncNow(); }, 4000);
 document.addEventListener("visibilitychange", () => { clearTimeout(pushTimer); syncNow(); });
 addEventListener("focus", () => syncNow());
 
-// before the playlist reads its saved state: take over what the other page saved (short wait)
-await syncNow(1500);
+// before the playlist reads its saved state: take over what the other page saved.
+// short wait so a missing app never holds up startup; if it is slow, the next poll brings it in through onRemote
+await syncNow(600);

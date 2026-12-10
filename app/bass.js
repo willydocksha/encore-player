@@ -572,6 +572,7 @@ const player = (() => {
     applyPitch();
     setPart(hasPart(store.get("bass-part", "bass")) ? store.get("bass-part", "bass") : "bass", true);
     lastNowKey = "";
+    idle.t = -1; // new song: draw the first frame right away
     requestAnimationFrame(() => { resize(); raf = requestAnimationFrame(tick); });
   }
 
@@ -1077,6 +1078,11 @@ const player = (() => {
     clock = { audio: t, perf: performance.now() };
   }
 
+  // idle redraw state: last drawn time, when it was drawn, and until when input keeps frames coming
+  const idle = { t: -1, drawn: 0, until: 0 };
+  const wake = () => { idle.until = performance.now() + 600; };
+  for (const ev of ["pointerdown", "pointerup", "keydown", "wheel", "input", "change", "resize"]) addEventListener(ev, wake, { capture: true, passive: true });
+
   function tick() {
     raf = requestAnimationFrame(tick);
     if (!song) return;
@@ -1090,7 +1096,13 @@ const player = (() => {
     if (m?.ended) setPlayIcon(false);
     // pixel ratio changes (window moved to another display) do not trigger the resize observer
     const dpr = window.devicePixelRatio || 1;
-    if (Math.abs(roll.width - Math.round(roll.clientWidth * dpr)) > 1 || Math.abs(roll.height - Math.round(roll.clientHeight * dpr)) > 1) resize();
+    const sized = Math.abs(roll.width - Math.round(roll.clientWidth * dpr)) > 1 || Math.abs(roll.height - Math.round(roll.clientHeight * dpr)) > 1;
+    if (sized) resize();
+    // paused: skip frames where nothing can have changed (same spot, no input lately), still redraw twice a second
+    const at = performance.now();
+    if (!(m && !m.paused) && !sized && !dragSel && t === idle.t && at > idle.until && at - idle.drawn < 500) return;
+    idle.t = t;
+    idle.drawn = at;
     if (part === "chords") updateSheet(t, m && !m.paused);
     else if (part === "score") updateScore(t, m && !m.paused);
     else draw(t);
