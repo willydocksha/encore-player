@@ -820,6 +820,14 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 @media (max-width: 640px) {
   .main { padding-left: 14px; padding-right: 14px; padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
   .page-head { margin-bottom: 14px; gap: 10px; }
+  /* playlist head: saved-playlist button stays beside the title instead of dropping to its own line */
+  #view-playlist .page-head { flex-wrap: nowrap; align-items: flex-start; }
+  #view-playlist .page-head > div:first-child { flex: 1; min-width: 0; }
+  #view-playlist .pl-slots-row { flex: 0 1 auto; justify-content: flex-end; max-width: 45%; }
+  /* small transport row: -10s stop +10s on top, the two toggles below, no lone pill */
+  .transport-sub { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .transport-sub > .pill { grid-column: span 2; justify-content: center; }
+  .transport-sub > .pill.toggle { grid-column: span 3; order: 1; }
   /* count on the left, compact add button on the right */
   #openEditor { min-height: 34px; padding: 6px 12px; font-size: .85rem; }
   #openEditor svg { width: 16px; height: 16px; }
