@@ -42,32 +42,42 @@ const tours = {
     {
       target: ".queue-card",
       title: "Antrian lagu",
-      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk buka link asli, ganti link, atau hapus lagu.",
+      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk buka link asli, ganti link, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
     },
     {
       target: "#player .transport, #player .transport-sub",
       title: "Kontrol putar",
-      text: "Play/pause, lagu sebelum/berikutnya, mundur/maju 5 detik, mode ulang, dan acak. Nyalakan Auto next supaya lanjut otomatis ke lagu berikutnya.",
+      text: "Play/pause, lagu sebelum/berikutnya, mundur/maju 5 detik, mode ulang, dan acak. Nyalakan Auto next supaya lanjut otomatis ke lagu berikutnya. Dengan Lanjut posisi menyala, lagu yang kamu tinggal lalu buka lagi akan lanjut dari posisi terakhir; matikan kalau mau selalu mulai dari awal.",
     },
     {
       target: "#bar",
       title: "Progress bar",
-      text: "Klik atau geser untuk lompat ke bagian mana pun. Penanda loop A dan B juga muncul di sini dan bisa digeser.",
+      text: "Klik atau geser untuk lompat ke bagian mana pun. Penanda loop A dan B juga muncul di sini dan bisa digeser. Penanda lagu tampil sebagai huruf di atasnya (hover untuk lihat namanya, klik untuk lompat).",
     },
     {
-      target: ".tools .tool:nth-child(1)",
+      target: ".tools .rate-tool",
       title: "Kecepatan",
       text: "Pelankan lagu sampai 0.5× untuk latihan bagian yang cepat. Nadanya tidak berubah.",
     },
     {
-      target: ".tools .tool:nth-child(2)",
-      title: "Loop A–B",
-      text: "Klik A di awal bagian yang mau dilatih, lalu B di akhirnya. Bagian itu diputar terus; tombol On/Off menjeda loop tanpa menghapusnya, dan X menghapusnya.",
+      target: ".tools .tool.pitch",
+      title: "Nada",
+      text: "Naikkan atau turunkan setengah nada tanpa mengubah tempo, misalnya untuk lagu yang distem Eb. Disimpan per lagu. Khusus lagu Google Drive.",
     },
     {
-      target: ".tools .tool:nth-child(3)",
-      title: "Volume",
-      text: "Atur volume, atau klik ikon speaker untuk mute dan unmute.",
+      target: ".tools .ab-tool",
+      title: "Loop A–B",
+      text: "Klik A di awal bagian yang mau dilatih, lalu B di akhirnya. Bagian itu diputar terus; tombol ◀ lompat ke A, On/Off menjeda loop tanpa menghapusnya, dan X menghapusnya.",
+    },
+    {
+      target: ".tools .marks-tool",
+      title: "Penanda lagu",
+      text: "Cocok untuk rekaman latihan yang isinya banyak lagu sekaligus. Putar, lalu tekan Tandai di sini (atau T) di awal tiap lagu dan beri nama. Penanda jadi A, B, C di progress bar dan di antrian, ikut tersimpan bersama playlist.",
+    },
+    {
+      target: ".tools .tool.eq",
+      title: "Equalizer & volume",
+      text: "EQ 10 band dengan preset, Ratakan volume supaya lagu yang terlalu keras atau pelan jadi setara, dan volume sampai 200 untuk lagu Drive. Klik angka volume atau double-click slidernya untuk kembali ke 100; ikon speaker untuk mute.",
     },
     {
       target: '.nav-item[data-nav="bass"], .nav-item[data-nav="ear"], .nav-item[data-nav="tuner"], .nav-item[data-nav="metro"]',
@@ -77,7 +87,7 @@ const tours = {
     {
       target: "#shortcutsBtn",
       title: "Shortcut keyboard",
-      text: "Di laptop, semuanya bisa lewat keyboard: Spasi untuk play/pause, ← → untuk mundur/maju, A dan B untuk loop, M untuk mute. Daftar lengkapnya ada di sini.",
+      text: "Di laptop, semuanya bisa lewat keyboard: Spasi untuk play/pause, ← → untuk mundur/maju, A dan B untuk loop, T untuk tandai penanda, M untuk mute. Daftar lengkapnya ada di sini.",
     },
     {
       target: "#tourBtn",
