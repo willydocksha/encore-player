@@ -406,6 +406,12 @@
         <div class="sheet-tools">
           <div class="sheet-keys" id="sheetKeys" role="group" aria-label="Transpose"></div>
           <div class="sheet-acts">
+            <!-- chord names, or numbers relative to do (angka), which can be edited per song -->
+            <div class="seg" id="sheetMode" role="tablist" aria-label="Tulisan chord">
+              <button type="button" data-mode="letters" title="Nama chord (C, Am, F)">Huruf</button>
+              <button type="button" data-mode="numbers" title="Angka relatif ke Do (1, 6m, 4), bisa diedit">Angka</button>
+            </div>
+            <button class="btn sm" type="button" id="chartEdit" hidden title="Ubah chart angka: nama bagian, break, catatan, hit">Edit</button>
             <div class="seg">
               <button type="button" id="sheetSmaller" title="Huruf lebih kecil" aria-label="Huruf lebih kecil">A−</button>
               <button type="button" id="sheetBigger" title="Huruf lebih besar" aria-label="Huruf lebih besar">A+</button>

@@ -683,6 +683,29 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .sheet-grid .tok.held { opacity: .4; }
 .sheet-grid .tok.now { outline: 2px solid currentColor; outline-offset: 0; }
 .sheet-empty { color: var(--muted); grid-column: 1 / -1; }
+/* angka chart: part name on the left, bars of numbers on the right, dots for held beats */
+.chart { font-size: calc(1rem * var(--sheet-scale)); display: flex; flex-direction: column; gap: 2px; }
+.chart-title { margin: 0 0 6px; font: 700 1.35em var(--f-display); color: var(--accent); white-space: pre-wrap; }
+.chart-note { margin: 0; font: 600 .95em var(--f-display); color: var(--accent); white-space: pre-wrap; }
+.chart-gap { height: .7em; }
+.chart-row { display: flex; align-items: stretch; gap: 10px; }
+.chart-label { flex: 0 0 8.5em; padding: 6px 0; color: var(--ink-2); font: 500 .95em var(--f-body); }
+.chart-bars { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; }
+.chart-bar { flex: 1 1 0; min-width: 5.5em; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45em; padding: 6px 8px; border-left: 2px solid var(--line); border-radius: 3px; font: 600 1.05em var(--f-mono); }
+.chart-bars .chart-bar:last-child { border-right: 2px solid var(--line); }
+.chart-bar .dot { color: var(--muted); font-weight: 400; }
+.chart-bar.timed { cursor: pointer; }
+.chart-bar.timed:hover { background: var(--surface-2); }
+.chart-bar.now { background: var(--bass-soft); border-left-color: var(--bass); }
+.chart-edit-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.chart-help { flex: 1 1 100%; margin: 0; font-size: .8rem; color: var(--muted); }
+.chart-edit { width: 100%; min-height: 60vh; resize: vertical; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: .9rem/1.55 var(--f-mono); tab-size: 4; white-space: pre; }
+@media (max-width: 640px) {
+  /* phones: part name above its bars, two bars per line */
+  .chart-row { flex-direction: column; gap: 0; }
+  .chart-label { flex: none; padding: 6px 0 0; font-weight: 600; }
+  .chart-bar { flex-basis: 40%; }
+}
 @media (max-width: 640px) {
   .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sheet-tools { padding: 10px; }
@@ -734,6 +757,10 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   body.print-sheet .sheet-grid .tok.held { opacity: .35; }
   body.print-sheet .sheet-grid .bar { background: none !important; border-left-color: #999; break-inside: avoid; }
   body.print-sheet .sheet-grid .tok.now { outline: 0; }
+  body.print-sheet .chart, body.print-sheet .chart * { color: #000 !important; background: none !important; }
+  body.print-sheet .chart-title { color: #1565c0 !important; }
+  body.print-sheet .chart-bar { border-color: #999; }
+  body.print-sheet .chart-row { break-inside: avoid; }
   body.print-score #scoreSheet, body.print-score #scoreSheet * { visibility: visible; }
   body.print-score #scoreSheet { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; box-shadow: none; overflow: visible; color: #000; }
   body.print-score .sheet-tools, body.print-score .score-cursor { display: none; }

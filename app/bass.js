@@ -6,6 +6,7 @@ import { renderGetApp } from "./getapp.js";
 import { MODE_LABEL, getParts, pickMode, ensureAi } from "./aimode.js";
 import { addToPlaylist } from "./playlist.js";
 import { buildScore, keyAt, keysLabel, loadVex, renderStaff, renderNumbers, toMusicXml } from "./score.js";
+import { doOf, generateChart, parseChart } from "./chart.js";
 
 const SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
@@ -1764,6 +1765,7 @@ const player = (() => {
 
   // ---------------- chord sheet: chords per bar, like a printed chord chart
   let transpose = 0, sheet = null, sheetFont = store.get("chord-font", 1);
+  let sheetMode = store.get("sheet-mode", "letters"); // letters | numbers (angka chart)
   const MINOR_FLAT = [2, 7, 0, 5, 10]; // d g c f bb minor are written with flats
   const MAJOR_FLAT = [5, 10, 3, 8, 1];
 
@@ -1836,6 +1838,9 @@ const player = (() => {
       };
       return b;
     }));
+    $$("#sheetMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === sheetMode));
+    $("#chartEdit").hidden = sheetMode !== "numbers";
+    if (sheetMode === "numbers") { buildChart(); return; }
     // bars, 4 per row; a chord is written where it changes
     const bars = sheetBars();
     const body = $("#sheetBody");
@@ -1874,6 +1879,98 @@ const player = (() => {
     body.replaceChildren(head, grid);
     sheet = { bars, cells, marks, names, cur: -1, curTok: null };
   }
+
+  // ---------------- angka chart: numbers relative to do, generated from the sheet bars, editable per song
+  const chartKey = () => `delve.chart.${jobId}`;
+  const savedChart = () => { try { return localStorage.getItem(chartKey()); } catch { return null; } };
+  // keep an edit; the generated text (or nothing) means: stay automatic
+  const storeChart = (text, gen) => {
+    try {
+      if (!text.trim() || text.trim() === gen.trim()) localStorage.removeItem(chartKey());
+      else localStorage.setItem(chartKey(), text);
+    } catch {}
+  };
+
+  // the generated chart for this song; "Do = ..." follows the transpose, the numbers do not change
+  function chartGen() {
+    const keyText = (t) => {
+      const [r, mode] = (keyAt(song, t) || "C major").split(" ");
+      const minor = mode === "minor";
+      const root = (((chordRoot(r) ?? 0) + transpose) % 12 + 12) % 12;
+      const names = namesFor(root, minor), d = minor ? (root + 3) % 12 : root;
+      return `Do = ${names[d]}` + (minor ? ` (${names[root]}m)` : "");
+    };
+    // a bar belongs to the part playing a little after its start (parts sit on the downbeats, give or take)
+    const sectionAt = (bar) => parts()[partAt(bar.s + Math.min(0.5, (bar.e - bar.s) / 2))]?.label || "";
+    return generateChart(sheetBars(), { title: song.title, keyText, sectionAt, doAt: (t) => doOf(keyAt(song, t)) });
+  }
+
+  function buildChart() {
+    const body = $("#sheetBody");
+    body.style.setProperty("--sheet-scale", sheetFont);
+    $("#chartEdit").textContent = "Edit";
+    const gen = chartGen();
+    if (!gen.times.length) {
+      body.replaceChildren(el("p", "sheet-empty", "Belum ada chord yang terdeteksi."));
+      sheet = null;
+      return;
+    }
+    const box = el("div", "chart");
+    const cells = [];
+    for (const r of parseChart(savedChart() ?? gen.text)) {
+      if (r.type === "gap") box.append(el("div", "chart-gap"));
+      else if (r.type === "title") box.append(el("h2", "chart-title", r.text));
+      else if (r.type === "note") box.append(el("p", "chart-note", r.text));
+      else {
+        const row = el("div", "chart-row");
+        const bars = el("div", "chart-bars");
+        for (const b of r.bars) {
+          // dots are held beats, the rest is what is played
+          const cell = el("div", "chart-bar");
+          for (const tok of b.split(/\s+/).filter(Boolean)) cell.append(el("span", /^\.+$/.test(tok) ? "dot" : "num", tok));
+          bars.append(cell);
+          cells.push(cell);
+        }
+        row.append(el("span", "chart-label", r.label), bars);
+        box.append(row);
+      }
+    }
+    // bars still line up with the song when an edit kept the bar count: click to jump, highlight while playing
+    const timed = cells.length === gen.times.length;
+    if (timed) cells.forEach((c, i) => { c.classList.add("timed"); c.onclick = () => seek(gen.times[i].s); });
+    body.replaceChildren(box);
+    sheet = { bars: timed ? gen.times : [], cells: timed ? cells : [], marks: [], names: null, cur: -1, curTok: null };
+  }
+
+  // edit the chart as text
+  function editChart() {
+    const gen = chartGen();
+    const body = $("#sheetBody");
+    const ta = el("textarea", "chart-edit");
+    ta.value = savedChart() ?? gen.text;
+    ta.spellcheck = false;
+    ta.setAttribute("aria-label", "Chart angka");
+    const btn = (label, cls, fn) => { const b = el("button", cls, label); b.type = "button"; b.onclick = fn; return b; };
+    const acts = el("div", "chart-edit-acts");
+    acts.append(
+      el("p", "chart-help", "Satu baris satu deret: Nama bagian | 6m . . . | 4 . . . |. Titik = ketukan tanpa ganti chord. Baris tanpa | jadi judul atau catatan."),
+      btn("Isi ulang otomatis", "btn sm ghost", () => { ta.value = gen.text; ta.focus(); }),
+      btn("Batal", "btn sm ghost", buildChart),
+      btn("Simpan", "btn sm primary", () => { storeChart(ta.value, gen.text); buildChart(); toast("Chart angka disimpan."); }),
+    );
+    body.replaceChildren(acts, ta);
+    $("#chartEdit").textContent = "Tutup edit";
+    sheet = null;
+    ta.focus();
+  }
+
+  $$("#sheetMode button").forEach((b) => b.addEventListener("click", () => {
+    sheetMode = b.dataset.mode;
+    store.set("sheet-mode", sheetMode);
+    buildSheet();
+  }));
+  // the same button leaves the editor without saving
+  $("#chartEdit").addEventListener("click", () => ($("#sheetBody .chart-edit") ? buildChart() : editChart()));
 
   // highlight the current bar and chord; follow along while playing
   function updateSheet(t, playing) {
