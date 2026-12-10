@@ -111,7 +111,7 @@ const tours = {
     {
       target: "#modeRow",
       title: "Mode cepat atau detail",
-      text: "Mode cepat selesai sekitar 1 menit. Mode detail pakai mesin AI, lebih lama tapi hasilnya lebih rapi. Dipilih per lagu.",
+      text: "Mode cepat selesai sekitar 1 menit. Mode detail pakai mesin AI, lebih lama tapi hasilnya lebih rapi. Dipilih per lagu. Di dialog yang sama, centang bagian yang mau dianalisis (bass, vokal, drum, piano & gitar, bagian lagu): makin sedikit, makin cepat.",
     },
     {
       target: "#queueSection",
@@ -121,7 +121,7 @@ const tours = {
     {
       target: "#libSearch",
       title: "Library",
-      text: "Semua lagu yang sudah di-breakdown tersimpan di komputermu. Cari lewat kolom ini, lalu klik lagunya untuk mulai latihan per instrumen.",
+      text: "Semua lagu yang sudah di-breakdown tersimpan di komputermu. Cari lewat kolom ini, lalu klik lagunya untuk mulai latihan per instrumen. Lagu lama bisa dihitung ulang bagian lagunya dengan AI lewat menu ⋯ di lagunya.",
     },
   ] : [
     {
@@ -166,7 +166,7 @@ const tours = {
     {
       target: "#sections:not([hidden])",
       title: "Bagian lagu",
-      text: "Intro, verse, chorus, bridge, dan lainnya, dideteksi otomatis. Klik untuk lompat ke bagian itu, klik dua kali untuk loop bagian itu. Tebakannya bisa meleset, terutama verse dan chorus.",
+      text: "Intro, verse, chorus, bridge, dan lainnya, dideteksi otomatis. Klik untuk lompat ke bagian itu, klik dua kali (atau S) untuk loop bagian itu, [ ] pindah bagian. Tebakannya bisa meleset, terutama verse dan chorus.",
     },
     {
       target: "#overview",
@@ -176,7 +176,12 @@ const tours = {
     {
       target: ".dock",
       title: "Kontrol latihan",
-      text: "Play/pause, kecepatan, loop A–B, mixer per instrumen (mute, solo, export), zoom, dan jumlah senar. Di layar kecil, tombol slider membuka sisanya.",
+      text: "Play/pause, kecepatan, nada (naik/turun setengah tanpa ubah tempo), click yang ikut beat lagu (K) dengan Hitung 1 bar sebelum masuk, loop A–B, mixer per instrumen, zoom, dan jumlah senar. Di loop, ◀ lompat ke A dan ikon daftar menambahkan bagian A–B ke Playlist sebagai potongan. Di layar kecil, tombol slider membuka sisanya.",
+    },
+    {
+      target: "#songActions",
+      title: "Export audio",
+      text: "Pilih satu atau beberapa versi sekaligus (minus one, satu instrumen saja, atau sesuai mixer), tiap versi jadi MP3. Centang Hanya bagian loop untuk memotong sesuai A–B.",
     },
   ],
 
@@ -213,8 +218,8 @@ const tours = {
   tuner: () => [
     {
       target: "#tunerMode",
-      title: "Tuner atau cek frekuensi",
-      text: "Tuner untuk stem alat. Cek frekuensi menampilkan spektrum tiap pukulan, berguna untuk cek senar yang terlalu kencang atau mati.",
+      title: "Tuner, cek frekuensi, cek input",
+      text: "Tuner untuk stem alat. Cek frekuensi menampilkan spektrum tiap pukulan, berguna untuk cek senar yang terlalu kencang atau mati. Cek input mengukur level sinyal (dBFS), tanda clip, serta level terendah dan tertinggi per nada, untuk menyamakan output efek dengan acuan. Tekan T untuk ganti mode.",
     },
     {
       target: ".tuner-input",
