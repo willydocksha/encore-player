@@ -832,9 +832,14 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   #openEditor { min-height: 34px; padding: 6px 12px; font-size: .85rem; }
   #openEditor svg { width: 16px; height: 16px; }
   .player { padding: 12px; }
-  /* long titles: wrap to two lines instead of a short ellipsis */
-  .now-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 1.15rem; }
-  .now { gap: 8px; }
+  /* breakdown button moves up beside the source chip, so the title gets the full width below */
+  .now { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+  .now-text { display: contents; }
+  .now-meta { grid-column: 1; grid-row: 1; }
+  .bass-link { grid-column: 2; grid-row: 1; }
+  .now-note { grid-column: 1 / -1; }
+  /* long titles: show in full, wrapping over as many lines as needed */
+  .now-title { grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; font-size: 1.15rem; }
   .tools { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .transport { gap: 0; }
   .icon-btn { width: 38px; height: 38px; }
