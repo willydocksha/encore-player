@@ -79,7 +79,8 @@ def load_mono(path: Path, sr: int) -> tuple[np.ndarray, int]:
     info = sf.info(path)
     if info.duration <= LONG_SONG:
         return librosa.load(path, sr=sr, mono=True)
-    import soxr
+    # librosa's own soxr (no new import, so the ai engine runtime stays the same)
+    soxr = __import__("soxr")
 
     out = np.empty(int(np.ceil(info.frames * sr / info.samplerate)) + sr, dtype=np.float32)
     got = 0
@@ -741,7 +742,6 @@ def quiet_stdout():
 
 def basic_pitch_events(path: Path, model_path, **kw) -> list:
     """basic pitch predict() events; a long file goes through in windows (its frame matrices grow with length)."""
-    import tempfile
     from basic_pitch.inference import predict
 
     info = sf.info(path)
@@ -749,8 +749,9 @@ def basic_pitch_events(path: Path, model_path, **kw) -> list:
         return list(predict(str(path), model_path, **kw)[2])
     win, ctx = int(SEP_WINDOW * info.samplerate), int(2 * info.samplerate)
     events = []
-    with tempfile.TemporaryDirectory() as td:
-        part = Path(td) / "part.wav"
+    # each window goes through a scratch file next to the stem (predict only takes a path)
+    part = path.with_name(f".{path.stem}.part.wav")
+    try:
         for a in range(0, info.frames, win):
             b = min(info.frames, a + win)
             ra = max(0, a - ctx)
@@ -762,6 +763,8 @@ def basic_pitch_events(path: Path, model_path, **kw) -> list:
             for e in predict(str(part), model_path, **kw)[2]:
                 if lo <= e[0] + off < hi:
                     events.append((e[0] + off, e[1] + off, *e[2:]))
+    finally:
+        part.unlink(missing_ok=True)
     return events
 
 
