@@ -493,7 +493,10 @@ def parallel_pyin(y: np.ndarray, on_progress: Callable[[float], None] | None = N
     ctx = (PYIN_SR // hop) * hop  # ~1 s of context each side
     n_frames = 1 + len(y) // hop
     if _pool is None:
-        _pool = ProcessPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) - 2)),
+        # spawn everywhere: linux forks by default, and a fork while the beat / piano threads run deadlocks
+        # (mac and windows already spawn). no new import, so the ai engine runtime stays the same
+        spawn = __import__("multiprocessing").get_context("spawn")
+        _pool = ProcessPoolExecutor(max_workers=max(1, min(6, (os.cpu_count() or 2) - 2)), mp_context=spawn,
                                     initializer=_exit_with_parent, initargs=(os.getpid(),))
 
     jobs = []
