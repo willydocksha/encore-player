@@ -175,7 +175,7 @@ def download_stage(job_id: str) -> None:
         info = fetch_audio(
             DATA / job_id, resolved_source(job_id, meta["source"]),
             lambda p: write_meta(job_id, progress=round(p, 3)),
-            cache_dir=CACHE,
+            cache_dir=CACHE, local_dir=AUDIO,
         )
         check_cancel(job_id)
         write_meta(job_id, status="waiting", stage="Menunggu giliran diproses", progress=0.0,

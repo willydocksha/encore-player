@@ -631,7 +631,13 @@ const canBreakdown = (it) => server.bass && (server.youtube || it.type === "driv
 // hand a song to the breakdown section (needs the encore server)
 let bassSend = null;
 export function onSendToBass(fn) { bassSend = fn; }
-function sendToBass(it) { bassSend?.(it.url, it.title); }
+async function sendToBass(it) {
+  // a drive song cached here but not on the app yet: hand it over first, so breakdown doesn't download it again
+  if (it.type === "drive" && cached.has(it.id) && !onApp.has(it.id) && appBase() != null) {
+    try { const r = await (await caches.open(AUDIO_CACHE)).match(driveKey(it.id)); if (r) await giveToApp(it.id, await r.blob()); } catch {}
+  }
+  bassSend?.(it.url, it.title);
+}
 $("#toBass").onclick = () => cur && sendToBass(cur);
 
 // ------------------------------------------------------------------ engine

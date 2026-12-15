@@ -1890,9 +1890,21 @@ def store_download(key: str, cache_dir: Path, raw: Path, title: str) -> Path:
     return dst
 
 
+def local_drive_copy(url: str, local_dir: Path | None, workdir: Path) -> tuple[Path, str] | None:
+    """the playlist already downloaded this drive song into the app (/api/audio): copy it instead of downloading."""
+    raw_id = drive_id(url) if local_dir else None
+    f = local_dir / raw_id if raw_id else None
+    if not f or not f.is_file():
+        return None
+    # copy, the playlist keeps its own file
+    path = workdir / "download"
+    shutil.copyfile(f, path)
+    return path, drive_title(raw_id) or "Lagu dari Google Drive"
+
+
 def fetch_audio(job_dir: Path, source: dict, on_progress: Callable[[float], None] | None = None,
-                cache_dir: Path | None = None) -> dict:
-    """download (or reuse the cached download) and convert to tmp/source.wav."""
+                cache_dir: Path | None = None, local_dir: Path | None = None) -> dict:
+    """download (or reuse the cached download, or the playlist's copy) and convert to tmp/source.wav."""
     tmp = job_dir / "tmp"
     tmp.mkdir(exist_ok=True)
     key = source_key(source) if cache_dir else None
@@ -1903,7 +1915,7 @@ def fetch_audio(job_dir: Path, source: dict, on_progress: Callable[[float], None
     elif source["type"] == "youtube":
         raw, title = fetch_youtube(source["url"], tmp, on_progress)
     elif source["type"] == "gdrive":
-        raw, title = fetch_gdrive(source["url"], tmp, on_progress)
+        raw, title = local_drive_copy(source["url"], local_dir, tmp) or fetch_gdrive(source["url"], tmp, on_progress)
     else:
         raw, title = Path(source["path"]), source.get("title") or Path(source["path"]).stem
     if key and not from_cache:
