@@ -1057,6 +1057,8 @@ const player = (() => {
     if (!song || !tracks.length) return;
     if (cancelCount()) return; // second press stops the count-in
     if (master().paused) {
+      // stopped at the end: play again from the start
+      if (master().ended || master().currentTime >= song.duration - 0.1) seek(0);
       media.claim("bass");
       if (actx?.state === "suspended") actx.resume().catch(() => {});
       if (click.on || click.count) audioCtx(); // click needs a running context, made inside this gesture
