@@ -5,6 +5,7 @@ import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, parseLink, toa
 import { onRemote, appBase } from "./sync.js";
 import { pitchNode, fmtSemis, clampSemis } from "./pitch.js";
 import { startShare, stopShare, share, shareUrl, qrSvg, receiveShare } from "./playlistshare.js";
+import { cleanCode } from "./metrosync.js";
 
 const audio = $("#audio");
 let list = store.get("lp-playlist", []); // [{url,type,id,start,title,note,bad,marks:[{t,name}]}]
@@ -377,7 +378,7 @@ function renderSlots() {
   $("#plSlots").replaceChildren(...getSaved().map(slotBtn));
 }
 
-// ------------------------------------------------------------------ copy playlist to a phone (qr, one-shot)
+// ------------------------------------------------------------------ copy playlist between devices (qr or code, one-shot)
 
 let plQrFor = "";
 function renderShare() {
@@ -393,10 +394,22 @@ function renderShare() {
 $("#plShareBtn").onclick = async () => {
   plQrFor = "";
   $("#plShareQr").textContent = "";
+  $("#plTakeCode").value = "";
+  // empty playlist: nothing to offer, only receiving makes sense
+  $("#plShareHost").hidden = !list.length;
   $("#plShare").showModal();
+  if (!list.length) return;
   await startShare({ list, name: store.get("lp-name", null) }, renderShare);
   renderShare();
 };
+// receive a list another device (e.g. the phone it was updated on) is offering under its code
+$("#plTakeBtn").onclick = () => {
+  const code = cleanCode($("#plTakeCode").value);
+  if (code.length < 4) { toast("Kode belum lengkap", { error: true }); return; }
+  $("#plShare").close();
+  importShared(code);
+};
+$("#plTakeCode").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("#plTakeBtn").click(); } };
 $("#plShareCopy").onclick = async () => {
   try { await navigator.clipboard.writeText(shareUrl()); toast("Link disalin"); } catch { toast(shareUrl()); }
 };
@@ -404,7 +417,7 @@ $("#plShareCopy").onclick = async () => {
 new MutationObserver(() => { if (!$("#plShare").open) stopShare(); })
   .observe($("#plShare"), { attributes: true, attributeFilter: ["open"] });
 
-// phone side: opened from the qr link above (#/?copy=code), fetch the list once and offer to add or replace
+// receiving side: opened from the qr link above (#/?copy=code) or a typed code, fetch the list once and offer to add or replace
 export async function importShared(code) {
   let data;
   try { data = await receiveShare(code); }
@@ -514,7 +527,6 @@ function renderQueue() {
   ol.hidden = !list.length;
   $("#offlineHint").hidden = !hasCache || !list.some((x) => x.type === "drive" && cached.has(x.id));
   $("#count").textContent = list.length ? `${list.length} lagu` : "";
-  $("#plShareBtn").hidden = !list.length;
   const playing = isPlaying();
   const rows = list.map((it, i) => {
     const li = el("li", "q-item" + (i === idx ? " cur" : "") + (it.bad ? " bad" : ""));

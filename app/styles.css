@@ -1393,6 +1393,9 @@ button.sync-choice:hover { border-color: var(--metro); }
 .sync-shared .link-btn { font-size: .8rem; color: var(--accent); }
 .sync-join input::placeholder { text-transform: none; letter-spacing: 0; font: 400 .9rem var(--f-body); color: var(--muted); }
 
+/* playlist share: receive a list another device offers, below this device's own qr */
+.pl-share-take { margin-top: 14px; }
+#plShare .sync-join input:focus { border-color: var(--accent); }
 /* footer links to the standalone feature pages (also helps search engines find them) */
 .site-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: auto; flex: none; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .site-links a { color: var(--muted); text-decoration: none; }

@@ -265,7 +265,7 @@
               <p class="queue-sub"><span class="count" id="count"></span><button class="link-btn" type="button" id="syncChip" hidden></button></p>
             </div>
             <div class="queue-actions">
-              <button class="icon-btn" type="button" id="plShareBtn" title="Salin playlist ke HP (scan QR)" aria-label="Salin playlist ke HP" hidden><svg><use href="#i-qr"/></svg></button>
+              <button class="icon-btn" type="button" id="plShareBtn" title="Salin playlist ke/dari HP (scan QR atau kode)" aria-label="Salin playlist ke/dari HP"><svg><use href="#i-qr"/></svg></button>
               <button class="btn primary sm" type="button" id="openEditor"><svg><use href="#i-plus"/></svg>Tambah lagu</button>
             </div>
           </div>
@@ -727,15 +727,16 @@ https://youtu.be/…"></textarea>
   </form>
 </dialog>
 
-<!-- copy the playlist to a phone: this device hosts, shows a qr/code; a phone that scans it gets
-     today's list once (not a running sync, just a one-time handoff) -->
+<!-- copy the playlist between devices: this device hosts, shows a qr/code; a phone that scans it gets
+     today's list once (not a running sync, just a one-time handoff). the other way round (a list
+     updated on the phone back to the computer): the phone shows its code, the computer types it below -->
 <dialog class="sheet small" id="plShare">
   <form method="dialog" class="sheet-inner">
     <header class="sheet-head">
-      <h2>Salin playlist ke HP</h2>
+      <h2>Salin playlist</h2>
       <button class="icon-btn" value="cancel" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
     </header>
-    <div class="sync-host">
+    <div class="sync-host" id="plShareHost">
       <p class="ear-small">Scan QR ini pakai kamera HP. Playlist langsung tersalin ke HP saat itu juga, satu kali saja.</p>
       <div class="sync-qr" id="plShareQr"></div>
       <div class="sync-code-row"><span class="ear-small">Kode</span><b id="plShareCode" class="sync-code"></b></div>
@@ -743,6 +744,14 @@ https://youtu.be/…"></textarea>
       <p class="ear-small" id="plShareStatus"></p>
     </div>
     <footer class="sheet-foot">
+    <div class="sync-choice as-form pl-share-take">
+      <b>Terima dari perangkat lain</b>
+      <span>Playlist di-update di HP? Buka Salin playlist di HP, lalu ketik kodenya di sini.</span>
+      <div class="sync-join">
+        <input id="plTakeCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="Ketik kode, mis. K7P2Q" aria-label="Kode playlist">
+        <button class="btn" type="button" id="plTakeBtn">Terima</button>
+      </div>
+    </div>
       <button class="btn" value="cancel">Tutup</button>
     </footer>
   </form>
