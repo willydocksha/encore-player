@@ -2425,6 +2425,9 @@ async function downloadMidi(id, name, title, label) {
 }
 
 export function initBass() {
+  // keep the computer awake while songs are processed; the app reads it from the synced settings
+  $("#bdAwake").checked = store.get("bd-awake", true);
+  $("#bdAwake").onchange = () => store.set("bd-awake", $("#bdAwake").checked);
   $("#recheckServer").onclick = async () => {
     await server.check({ prompt: true });
     enterBassHome();

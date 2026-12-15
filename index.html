@@ -352,6 +352,7 @@
         <section class="block" id="queueSection" hidden>
           <div class="block-head"><h3>Antrian</h3><button class="btn sm" type="button" id="startAll" hidden><svg><use href="#i-play"/></svg>Mulai semua</button></div>
           <p class="busy-warn" id="busyWarn" hidden><strong>Biarkan Encore App tetap jalan.</strong> Lagu diproses di komputer ini. Tab ini boleh ditutup atau di-refresh, tapi kalau Encore App ditutup, lagu yang sedang diproses mulai lagi dari awal saat app dibuka lagi.</p>
+          <label class="check-row plain awake-row" title="Komputer tidak masuk mode tidur selama lagu diunduh atau diproses (layar tetap boleh mati)"><input type="checkbox" id="bdAwake"> Jangan biarkan komputer tidur selama proses</label>
           <ul class="jobs" id="queueList"></ul>
         </section>
 
@@ -743,7 +744,6 @@ https://youtu.be/…"></textarea>
       <button class="link-btn sync-link" type="button" id="plShareCopy" title="Salin link"><span id="plShareLink"></span></button>
       <p class="ear-small" id="plShareStatus"></p>
     </div>
-    <footer class="sheet-foot">
     <div class="sync-choice as-form pl-share-take">
       <b>Terima dari perangkat lain</b>
       <span>Playlist di-update di HP? Buka Salin playlist di HP, lalu ketik kodenya di sini.</span>
@@ -752,6 +752,7 @@ https://youtu.be/…"></textarea>
         <button class="btn" type="button" id="plTakeBtn">Terima</button>
       </div>
     </div>
+    <footer class="sheet-foot">
       <button class="btn" value="cancel">Tutup</button>
     </footer>
   </form>

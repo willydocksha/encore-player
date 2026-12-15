@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +25,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -165,6 +166,69 @@ def check_cancel(job_id: str) -> None:
         raise Cancelled()
 
 
+# ---------------------------------------------------------------- keep the computer awake while songs are processed
+
+awake_lock = threading.Lock()
+awake = {"n": 0, "proc": None}
+
+
+def awake_wanted() -> bool:
+    # the "jangan tidur" switch on the breakdown page, shared through sync.json (on by default)
+    try:
+        return (json.loads(SYNC.read_text()).get("bd-awake") or {}).get("v", True) is not False
+    except Exception:
+        return True
+
+
+def awake_hold() -> subprocess.Popen | None:
+    # mac: caffeinate, linux: systemd-inhibit; both end with this app (-w / killed on release)
+    if sys.platform == "darwin":
+        cmd = ["caffeinate", "-i", "-w", str(os.getpid())]
+    elif shutil.which("systemd-inhibit"):
+        cmd = ["systemd-inhibit", "--what=idle:sleep", "--who=Encore", "--why=Breakdown sedang diproses", "sleep", "infinity"]
+    else:
+        return None
+    try:
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+@contextmanager
+def keep_awake():
+    """no system sleep while any song downloads or is analysed (the screen may still turn off)."""
+    if not awake_wanted():
+        yield
+        return
+    # windows: the flag belongs to the calling thread, so each worker sets and clears its own
+    win = sys.platform == "win32"
+    if win:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)  # continuous | system required
+    else:
+        with awake_lock:
+            awake["n"] += 1
+            if awake["n"] == 1:
+                awake["proc"] = awake_hold()
+    try:
+        yield
+    finally:
+        if win:
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+        else:
+            with awake_lock:
+                awake["n"] -= 1
+                if awake["n"] == 0 and awake["proc"]:
+                    awake["proc"].terminate()
+                    awake["proc"] = None
+
+
+def awake_run(stage, job_id: str) -> None:
+    # a worker stage with the computer kept awake
+    with keep_awake():
+        stage(job_id)
+
+
 # ---------------------------------------------------------------- workers
 
 def download_stage(job_id: str) -> None:
@@ -181,7 +245,7 @@ def download_stage(job_id: str) -> None:
         write_meta(job_id, status="waiting", stage="Menunggu giliran diproses", progress=0.0,
                    title=info["title"], duration=info["duration"], downloaded=time.time(),
                    from_cache=info["from_cache"])
-        analysis_pool.submit(analysis_stage, job_id)
+        analysis_pool.submit(awake_run, analysis_stage, job_id)
     except Cancelled:
         finish_cancel(job_id)
     except Exception as e:
@@ -237,10 +301,10 @@ def enqueue(job_id: str, meta: dict) -> None:
     src_ready = (DATA / job_id / "tmp" / "source.wav").exists()
     if src_ready and meta.get("title"):
         write_meta(job_id, status="waiting", stage="Menunggu giliran diproses", progress=0.0, error=None)
-        analysis_pool.submit(analysis_stage, job_id)
+        analysis_pool.submit(awake_run, analysis_stage, job_id)
     else:
         write_meta(job_id, status="queued", stage="Menunggu unduhan", progress=0.0, error=None)
-        download_pool.submit(download_stage, job_id)
+        download_pool.submit(awake_run, download_stage, job_id)
 
 
 # ---------------------------------------------------------------- queue info
@@ -330,7 +394,7 @@ async def create_job(
     meta = write_meta(job_id, id=job_id, title=title, source=source, source_type=source["type"], mode=mode,
                       parts=sorted(parse_parts(parts)),
                       status="queued", stage="Menunggu unduhan", progress=0.0, created=time.time())
-    download_pool.submit(download_stage, job_id)
+    download_pool.submit(awake_run, download_stage, job_id)
     return public(meta)
 
 

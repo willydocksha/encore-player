@@ -1184,6 +1184,7 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .check-row:has(input:checked) { background: var(--accent-soft); }
 .check-row.plain, .check-row.plain:has(input:checked) { background: none; padding: 4px 2px; }
 .check-row[hidden] { display: none; }
+.awake-row { margin: 0 0 6px; font-size: .82rem; color: var(--ink-2); }
 .export-extra { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
 #exportGo:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -1392,10 +1393,10 @@ button.sync-choice:hover { border-color: var(--metro); }
 .sync-lat input { width: 100%; accent-color: var(--metro); }
 .sync-shared .link-btn { font-size: .8rem; color: var(--accent); }
 .sync-join input::placeholder { text-transform: none; letter-spacing: 0; font: 400 .9rem var(--f-body); color: var(--muted); }
-
 /* playlist share: receive a list another device offers, below this device's own qr */
 .pl-share-take { margin-top: 14px; }
 #plShare .sync-join input:focus { border-color: var(--accent); }
+
 /* footer links to the standalone feature pages (also helps search engines find them) */
 .site-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: auto; flex: none; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .site-links a { color: var(--muted); text-decoration: none; }
