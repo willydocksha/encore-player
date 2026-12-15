@@ -36,6 +36,23 @@ function installCover() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const mb = (n) => `${Math.round(n / 1e6)} MB`;
+
+// "54% · 120 dari 220 MB · 4,2 MB/s": speed smoothed over the last few seconds so it doesn't jump around
+function downloadText(st, speed) {
+  if (!st.total) return st.got ? `Mengunduh… ${mb(st.got)}` : "Mengunduh…";
+  const rate = speed.bps > 0 ? ` · ${(speed.bps / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MB/s` : "";
+  return `Mengunduh… ${Math.round((st.got / st.total) * 100)}% · ${mb(st.got)} dari ${mb(st.total)}${rate}`;
+}
+function trackSpeed(speed, got) {
+  const at = performance.now();
+  if (speed.at && got >= speed.got && at > speed.at) {
+    const now = ((got - speed.got) * 1000) / (at - speed.at);
+    speed.bps = speed.bps ? speed.bps * 0.7 + now * 0.3 : now;
+  }
+  speed.got = got;
+  speed.at = at;
+}
 
 // start the update, follow its progress, then reload once the new app answers
 async function installNow(info) {
@@ -52,13 +69,14 @@ async function installNow(info) {
   // progress until the app restarts (then it stops answering for a moment)
   const until = Date.now() + 10 * 60 * 1000;
   let restarting = false;
+  const speed = { got: 0, at: 0, bps: 0 };
   while (Date.now() < until) {
     await sleep(800);
     let st = null;
     try { st = await (await fetch(server.url("/api/app/update/status"), { cache: "no-store" })).json(); } catch { /* app is restarting */ }
     if (st) {
       if (st.state === "error") { fail(st.error || "tidak diketahui"); return; }
-      if (st.state === "downloading") say(st.total ? `Mengunduh… ${Math.round((st.got / st.total) * 100)}%` : "Mengunduh…");
+      if (st.state === "downloading") { trackSpeed(speed, st.got); say(downloadText(st, speed)); }
       if (st.state === "installing") say("Memasang versi baru…");
       if (st.state === "restarting") { restarting = true; say("Memulai ulang Encore…"); }
       // the new version answers: this page can reload into it
