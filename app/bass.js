@@ -1,6 +1,6 @@
 // bass section (delve): separate the stems, transcribe notes, detect chords. runs in the encore app (backend/).
 
-import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, fmtDate, fmtAgo, parseLink, toast, confirmDialog, showMenu, server, onlineSite, media, router, onKeys, api } from "./core.js";
+import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, fmtDate, fmtAgo, parseLink, toast, confirmDialog, promptDialog, showMenu, server, onlineSite, media, router, onKeys, api } from "./core.js";
 import { pitchNode, fmtSemis, clampSemis, PITCH_LATENCY } from "./pitch.js";
 import { renderGetApp } from "./getapp.js";
 import { MODE_LABEL, getParts, pickMode, ensureAi } from "./aimode.js";
@@ -129,6 +129,29 @@ async function redoJob(j) {
   }
 }
 
+// ------------------------------------------------------------------ own song names
+// names the user gave a song (job id -> name), kept in the synced settings so the app and the online site agree
+const names = () => store.get("bd-names", {});
+function setSongName(id, name) {
+  const all = { ...names() };
+  if (name) all[id] = name; else delete all[id];
+  store.set("bd-names", all);
+}
+// a job from the app, with the user's own name in place of the file name
+function named(j) {
+  const n = names()[j.id];
+  return n ? { ...j, title: n } : j;
+}
+
+async function renameSong(j) {
+  const v = await promptDialog("Ganti nama lagu", j.title, { text: "Kosongkan untuk kembali ke nama file asli." });
+  if (v == null) return;
+  setSongName(j.id, v);
+  poll();
+  // the song page of this song is on screen: show the new name there too
+  if (router.current === "song" && openId === j.id) { openId = null; enterSong(j.id); }
+}
+
 // create a job for a link; the app returns the existing one for a known file
 export async function submitLink(url, title) {
   if (!server.bass) {
@@ -159,6 +182,8 @@ export async function submitLink(url, title) {
   fd.append("parts", getParts());
   try {
     const job = await api("/api/jobs", { method: "POST", body: fd });
+    // the name it has in the playlist (the user's own, or the drive file name) carries over
+    if (title && job.id && !job.existing) setSongName(job.id, title);
     if (job.existing && job.status === "done") {
       toast(`“${job.title}” sudah pernah dianalisis`, { action: "Buka", onAction: () => router.go(`#/breakdown/${job.id}`) });
     } else if (job.existing && job.status === "pending") {
@@ -206,7 +231,7 @@ const known = new Map(); // id -> last status, to notice finished jobs
 export async function poll() {
   clearTimeout(pollTimer);
   if (!server.bass) return;
-  try { jobs = await api("/api/jobs"); } catch { pollTimer = setTimeout(poll, 5000); return; }
+  try { jobs = (await api("/api/jobs")).map(named); } catch { pollTimer = setTimeout(poll, 5000); return; }
   for (const j of jobs) {
     const prev = known.get(j.id);
     if (prev && ACTIVE.includes(prev) && j.status === "done") {
@@ -347,6 +372,7 @@ function songMenu(j) {
   return [
     j.url && { label: j.source_type === "gdrive" ? "Buka di Google Drive" : "Buka di YouTube", icon: "link", href: j.url },
     j.url && { label: "Putar di Playlist", icon: "list", onClick: () => addToPlaylist(j.url, j.title) },
+    { label: "Ganti nama", icon: "edit", onClick: () => renameSong(j) },
     server.analysis && j.result_mode === "classic" && { label: "Analisis detail (AI)", icon: "sparkle", onClick: () => upgradeAi(j) },
     server.ai?.installed && { label: "Hitung bagian lagu (AI)", icon: "sparkle", onClick: () => rebuildSections(j) },
     server.analysis && { label: "Analisis ulang", icon: "refresh", onClick: () => reanalyze(j) },
@@ -2344,6 +2370,7 @@ export async function enterSong(id) {
   try {
     const data = await api(`/api/jobs/${id}/analysis`);
     if (openId !== id) return;
+    if (names()[id]) data.title = names()[id];
     $("#songTitle").textContent = data.title;
     document.title = `${data.title} · Encore`;
     const chips = [el("span", "chip", keysLabel(data)), el("span", "chip", `${Math.round(data.bpm)} BPM`)];

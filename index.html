@@ -69,6 +69,7 @@
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -1016,6 +1017,21 @@ https://youtu.be/…"></textarea>
     <footer class="sheet-foot">
       <button class="btn" value="cancel">Batal</button>
       <button class="btn primary" value="ok" id="confirmOk">OK</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- one line of text: rename a song or a playlist -->
+<dialog class="sheet small" id="prompt">
+  <form method="dialog" class="sheet-inner">
+    <h2 id="promptTitle"></h2>
+    <p class="ear-small" id="promptText"></p>
+    <div class="add-input">
+      <input id="promptInput" type="text" autocomplete="off" maxlength="120" aria-labelledby="promptTitle">
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn" value="cancel">Batal</button>
+      <button class="btn primary" value="ok" id="promptOk">Simpan</button>
     </footer>
   </form>
 </dialog>

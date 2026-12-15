@@ -25,7 +25,7 @@ export function setIcon(button, name) {
 
 // settings shared between the online site and the encore app (sync.js); the rest stays per page
 export const SYNC_KEYS = ["lp-playlist", "lp-index", "lp-name", "lp-repeat", "lp-shuffle", "lp-autonext", "lp-rate", "lp-playlists", "lp-active-saved",
-  "bass-mixer", "bass-part", "bd-mode", "bd-awake", "nav-folded", "tour-done", "tour-seen", "pitch-progress", "pitch-level", "metro-songs"];
+  "bass-mixer", "bass-part", "bd-mode", "bd-awake", "bd-names", "nav-folded", "tour-done", "tour-seen", "pitch-progress", "pitch-level", "metro-songs"];
 
 export const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -152,6 +152,26 @@ export function confirmDialog(title, text, { ok = "OK", danger = false } = {}) {
   d.returnValue = "";
   d.showModal();
   return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true }));
+}
+
+// ------------------------------------------------------------------ prompt dialog (one line of text)
+
+// resolves the typed text (trimmed, may be empty), or null when cancelled
+export function promptDialog(title, value, { text = "", placeholder = "", ok = "Simpan" } = {}) {
+  const d = $("#prompt");
+  const inp = $("#promptInput");
+  $("#promptTitle").textContent = title;
+  $("#promptText").textContent = text;
+  $("#promptText").hidden = !text;
+  $("#promptOk").textContent = ok;
+  inp.value = value || "";
+  inp.placeholder = placeholder;
+  // enter saves (the first button in the form is batal)
+  inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); d.close("ok"); } };
+  d.returnValue = "";
+  d.showModal();
+  inp.select();
+  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "ok" ? inp.value.trim() : null), { once: true }));
 }
 
 // close dialogs when clicking the backdrop
