@@ -58,6 +58,19 @@ async function aiStatus() {
 
 const mb = (n) => `${Math.round(n / 1e6)} MB`;
 
+// download speed, smoothed over the last few polls so it doesn't jump around
+const speed = { got: 0, at: 0, bps: 0 };
+function trackSpeed(got) {
+  const at = performance.now();
+  if (speed.at && got >= speed.got && at > speed.at) {
+    const now = ((got - speed.got) * 1000) / (at - speed.at);
+    speed.bps = speed.bps ? speed.bps * 0.7 + now * 0.3 : now;
+  } else speed.bps = 0; // a new download (or the first poll after a refresh)
+  speed.got = got;
+  speed.at = at;
+}
+const rate = () => (speed.bps > 0 ? ` · ${(speed.bps / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} MB/s` : "");
+
 // first-install texts come from index.html; an app update that needs a newer engine says so instead
 const FIRST = {};
 const UPDATE = {
@@ -88,8 +101,11 @@ function paint(st) {
     $("#aiProgressText").textContent = "Memasang mesin AI…";
   } else if (busy) {
     const p = st.total ? st.got / st.total : 0;
+    trackSpeed(st.got || 0);
     $("#aiBar").style.width = `${Math.round(p * 100)}%`;
-    $("#aiProgressText").textContent = st.total ? `Mengunduh ${mb(st.got)} dari ${mb(st.total)}. Boleh ditutup, download tetap jalan.` : "Menghubungi server…";
+    $("#aiProgressText").textContent = st.total
+      ? `Mengunduh ${Math.round(p * 100)}% · ${mb(st.got)} dari ${mb(st.total)}${rate()}. Boleh ditutup atau di-refresh, download tetap jalan.`
+      : "Menghubungi server…";
   }
 }
 
