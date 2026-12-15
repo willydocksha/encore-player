@@ -36,13 +36,13 @@ const tours = {
     },
     {
       target: ".pl-slots-row",
-      title: "Playlist tersimpan",
-      text: "Lagi banyak tugas ngulik sekaligus? Simpan playlist yang sedang aktif lewat tombol daftar ini, lalu ganti-ganti kapan saja lewat huruf A, B, C... (hover untuk lihat namanya). Lagu yang pernah di-download offline tetap tersimpan waktu ganti-ganti, tidak perlu download ulang.",
+      title: "Playlist saya",
+      text: "Lagi banyak tugas ngulik sekaligus? Buat Playlist baru untuk tiap tugas, lalu ganti-ganti kapan saja lewat Playlist saya atau huruf A, B, C... (hover untuk lihat namanya). Playlist tersimpan menyimpan perubahannya sendiri, dan namanya bisa diganti dengan klik judul di atas. Lagu yang pernah di-download offline tidak perlu di-download ulang.",
     },
     {
       target: ".queue-card",
       title: "Antrian lagu",
-      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk buka link asli, ganti link, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
+      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk ganti nama lagu, buka link asli, ganti link, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
     },
     {
       target: "#player .transport, #player .transport-sub",

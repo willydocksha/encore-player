@@ -854,6 +854,8 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   #view-playlist .page-head { flex-wrap: nowrap; align-items: flex-start; }
   #view-playlist .page-head > div:first-child { flex: 1; min-width: 0; }
   #view-playlist .pl-slots-row { flex: 0 1 auto; justify-content: flex-end; max-width: 45%; }
+  /* phone: the two playlist buttons show their icon only (the title says what they do) */
+  #plSavedBtn span, #plNewBtn span { display: none; }
   /* small transport row: -10s stop +10s on top, the two toggles below, no lone pill */
   .transport-sub { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .transport-sub > .pill { grid-column: span 2; justify-content: center; }
@@ -1307,12 +1309,26 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   flex: 1; min-width: 0; margin: 4px 0; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--accent);
   background: var(--surface-2); color: var(--ink); font: inherit;
 }
-.pl-saved-add { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
-.pl-saved-add input {
-  flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
-  background: var(--surface-2); color: var(--ink); font: inherit;
+/* the open playlist that was never saved, on top of the list with a save button */
+.pl-saved-unsaved {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;
+  padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--accent); background: var(--accent-soft);
 }
-.pl-saved-add input:focus { outline: none; border-color: var(--accent); }
+.pl-saved-unsaved span { display: flex; flex-direction: column; min-width: 0; }
+.pl-saved-unsaved b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-saved-unsaved small { font-size: .78rem; color: var(--muted); }
+
+/* playlist name in the page head: click to rename, pencil shows on hover */
+.pl-name-btn { all: unset; cursor: pointer; display: inline; border-radius: 8px; }
+.pl-name-btn svg { width: .6em; height: .6em; margin-left: .3em; vertical-align: .1em; color: var(--muted); opacity: 0; transition: opacity .15s; }
+.pl-name-btn:hover svg, .pl-name-btn:focus-visible svg { opacity: 1; }
+.pl-name-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (hover: none) { .pl-name-btn svg { opacity: .7; } }
+/* saved automatically / not saved yet */
+.pl-state { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; font-size: .8rem; color: var(--muted); }
+.pl-state svg { width: 14px; height: 14px; }
+.pl-state.ok svg { color: var(--ok); }
+.pl-state .link-btn { color: var(--accent); font-weight: 600; }
 
 /* quick-switch letter slots in the page head, one per saved playlist */
 .pl-slots-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -1,6 +1,6 @@
 // playlist section (encore): youtube + google drive practice player with playlist, a-b loop, speed, pitch, offline drive audio
 
-import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, parseLink, toast, confirmDialog, showMenu, server, media, onKeys } from "./core.js";
+import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, parseLink, toast, confirmDialog, promptDialog, showMenu, server, media, onKeys } from "./core.js";
 // waits for the first sync, so the state below already includes what the other page saved
 import { onRemote, appBase } from "./sync.js";
 import { pitchNode, fmtSemis, clampSemis } from "./pitch.js";
@@ -20,7 +20,11 @@ let cur = null;
 let yt = null, ytReady = false, ytApi = null, pendingYT = null;
 let A = null, B = null, abOn = false, history = [], loadTok = 0;
 
-function save() { store.set("lp-playlist", list); store.set("lp-index", idx); }
+function save() {
+  store.set("lp-playlist", list); store.set("lp-index", idx);
+  // the open playlist is a saved one: every change goes straight into it
+  syncSaved();
+}
 
 // ------------------------------------------------------------------ chat / link parsing
 // reads pasted text (e.g. a whatsapp song list): every link becomes a song; the numbered line above it
@@ -151,6 +155,15 @@ function setName(n) {
   $("#plName").textContent = n || "Playlist";
 }
 
+// rename the open playlist (header click); a saved one is renamed with it
+$("#plNameBtn").onclick = async () => {
+  const v = await promptDialog("Ganti nama playlist", store.get("lp-name", null) || "", { placeholder: "mis. Latihan Minggu" });
+  if (!v) return;
+  setName(v);
+  if (activeSaved) renameSaved(activeSaved, v);
+  paintState();
+};
+
 // ------------------------------------------------------------------ saved playlists (several daftar lagu: quick-switch letter slots, plus a dialog to manage them)
 const savedDlg = $("#plSaved");
 const switchDlg = $("#plSwitch");
@@ -159,76 +172,121 @@ let activeSaved = store.get("lp-active-saved", null); // id of the saved playlis
 
 const getSaved = () => store.get("lp-playlists", []);
 const setSaved = (arr) => store.set("lp-playlists", arr);
-function setActiveSaved(id) { activeSaved = id; store.set("lp-active-saved", id); renderSlots(); }
+function setActiveSaved(id) { activeSaved = id; store.set("lp-active-saved", id); renderSlots(); paintState(); }
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 
-// the active list no longer matches the saved playlist it came from (or never came from one)
-function isDirty() {
-  if (!list.length) return false;
-  const s = getSaved().find((x) => x.id === activeSaved);
-  return !s || JSON.stringify(s.list) !== JSON.stringify(list);
+// the open playlist has songs but was never saved
+const unsaved = () => !activeSaved && list.length > 0;
+
+// keep the saved copy of the open playlist the same as the open list (called from save())
+function syncSaved() {
+  if (!activeSaved) return;
+  const saved = getSaved(), i = saved.findIndex((x) => x.id === activeSaved);
+  if (i < 0 || JSON.stringify(saved[i].list) === JSON.stringify(list)) return;
+  saved[i] = { ...saved[i], list: list.map((x) => ({ ...x })) };
+  setSaved(saved);
+  renderSlots();
+}
+
+// under the name: "tersimpan otomatis", or "belum disimpan" with a save button
+function paintState() {
+  const p = $("#plState");
+  p.hidden = !activeSaved && !list.length;
+  if (p.hidden) return;
+  if (activeSaved) {
+    p.className = "pl-state ok";
+    p.replaceChildren(icon("check"), "Perubahan tersimpan otomatis");
+    return;
+  }
+  const b = el("button", "link-btn", "Simpan");
+  b.type = "button";
+  b.onclick = () => saveCurrentAsPlaylist();
+  p.className = "pl-state";
+  p.replaceChildren("Belum disimpan · ", b);
 }
 
 $("#plSavedBtn").onclick = () => { renamingSaved = null; renderSaved(); savedDlg.showModal(); };
+$("#plNewBtn").onclick = () => newPlaylist();
+$("#plSavedNew").onclick = () => newPlaylist();
+$("#plSavedSave").onclick = () => saveCurrentAsPlaylist();
 
-function saveCurrentAsPlaylist(name) {
-  if (!list.length) { toast("Playlist aktif masih kosong"); return; }
+// save the open playlist as a new saved one, under its own name (asked when it has none)
+async function saveCurrentAsPlaylist() {
+  if (!list.length) { toast("Playlist ini masih kosong"); return false; }
   const saved = getSaved();
-  const nm = name.trim() || store.get("lp-name", null) || `Playlist ${saved.length + 1}`;
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-  saved.push({ id, name: nm, list: list.map((x) => ({ ...x })) });
-  setSaved(saved);
+  let nm = store.get("lp-name", null);
+  if (!nm) {
+    nm = await promptDialog("Simpan playlist", `Playlist ${saved.length + 1}`, { placeholder: "mis. Latihan Minggu" });
+    if (nm == null) return false;
+    nm ||= `Playlist ${saved.length + 1}`;
+    setName(nm);
+  }
+  const id = newId();
+  setSaved([...getSaved(), { id, name: nm, list: list.map((x) => ({ ...x })) }]);
   setActiveSaved(id);
-  renderSaved();
-  toast(`"${nm}" disimpan`, { ms: 2000 });
+  if (savedDlg.open) renderSaved();
+  toast(`"${nm}" disimpan. Perubahan berikutnya tersimpan otomatis.`, { ms: 3000 });
+  return true;
 }
-function submitSaveCurrent() {
-  saveCurrentAsPlaylist($("#plSavedName").value);
-  $("#plSavedName").value = "";
-}
-$("#plSavedSave").onclick = submitSaveCurrent;
-$("#plSavedName").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); submitSaveCurrent(); } };
 
-// ask whether to save the current (unsaved/changed) list before switching away from it
-function confirmSwitch(targetName) {
-  $("#plSwitchText").textContent = `Playlist ini belum disimpan atau sudah diubah. Simpan dulu sebelum ganti ke "${targetName}"?`;
+// ask whether to save the open (never saved) playlist before leaving it: "save" | "discard" | "" (stay)
+async function confirmLeave(text) {
+  if (!unsaved()) return "discard";
+  $("#plSwitchText").textContent = `“${store.get("lp-name", null) || "Playlist ini"}” belum disimpan. ${text}`;
   switchDlg.returnValue = "";
   switchDlg.showModal();
-  return new Promise((resolve) => switchDlg.addEventListener("close", () => resolve(switchDlg.returnValue), { once: true }));
+  const choice = await new Promise((resolve) => switchDlg.addEventListener("close", () => resolve(switchDlg.returnValue), { once: true }));
+  if (choice === "save") return (await saveCurrentAsPlaylist()) ? "save" : "";
+  return choice === "discard" ? "discard" : "";
+}
+
+// open another list in the player (a saved one, or a new empty one)
+function openList(items, name, id) {
+  stop(); list = items.map((x) => ({ ...x })); idx = -1; cur = null; history = []; played = new Set();
+  setName(name);
+  setActiveSaved(id);
+  save(); renderQueue(); list.forEach(fetchTitle);
+  if (list.length) playIndex(0, false); else showEmptyPlayer();
+  pruneCache(true); prefetchAll();
 }
 
 async function switchTo(id) {
   const target = getSaved().find((x) => x.id === id);
   if (!target || id === activeSaved) { savedDlg.close(); return; }
-  if (isDirty()) {
-    const choice = await confirmSwitch(target.name);
-    if (choice !== "save" && choice !== "discard") return; // batal / tutup: stay on the current playlist
-    if (choice === "save") { if (activeSaved) overwriteSaved(activeSaved); else saveCurrentAsPlaylist(store.get("lp-name", null) || ""); }
-  }
+  if (!(await confirmLeave(`Simpan dulu sebelum ganti ke “${target.name}”?`))) return;
   savedDlg.close();
-  stop(); list = target.list.map((x) => ({ ...x })); idx = -1; cur = null; history = []; played = new Set();
-  setName(target.name);
-  setActiveSaved(target.id);
-  save(); renderQueue(); list.forEach(fetchTitle);
-  toast(`"${target.name}" dimuat, ${list.length} lagu`);
-  playIndex(0, false);
-  pruneCache(true); prefetchAll();
+  openList(target.list, target.name, target.id);
+  toast(`"${target.name}" dibuka, ${list.length} lagu`);
 }
 
-function overwriteSaved(id) {
+// a new empty playlist, saved right away so whatever gets added is kept
+async function newPlaylist() {
+  if (!(await confirmLeave("Simpan dulu sebelum membuat playlist baru?"))) return;
+  const n = getSaved().length + 1;
+  const v = await promptDialog("Playlist baru", `Playlist ${n}`, { placeholder: "mis. Latihan Minggu", ok: "Buat" });
+  if (v == null) return;
+  const name = v || `Playlist ${n}`;
+  const id = newId();
+  setSaved([...getSaved(), { id, name, list: [] }]);
+  savedDlg.close();
+  openList([], name, id);
+  openEditor();
+}
+
+// a copy of a saved playlist, right below it
+function duplicateSaved(id) {
   const saved = getSaved(), i = saved.findIndex((x) => x.id === id);
   if (i < 0) return;
-  saved[i] = { ...saved[i], list: list.map((x) => ({ ...x })) };
+  saved.splice(i + 1, 0, { id: newId(), name: `${saved[i].name} (salinan)`, list: saved[i].list.map((x) => ({ ...x })) });
   setSaved(saved);
-  setActiveSaved(id);
-  renderSaved();
-  toast(`"${saved[i].name}" diperbarui`, { ms: 2000 });
+  renderSaved(); renderSlots();
 }
 
 function renameSaved(id, name) {
   if (!name.trim()) { renderSaved(); return; }
   setSaved(getSaved().map((x) => (x.id === id ? { ...x, name: name.trim() } : x)));
   if (id === activeSaved) setName(name.trim());
-  renderSaved();
+  renderSaved(); renderSlots();
 }
 
 // press on a row and move past a few pixels to start dragging it; a plain click still just clicks.
@@ -306,6 +364,7 @@ function deleteSaved(id) {
   const [gone] = saved.splice(i, 1);
   setSaved(saved);
   if (id === activeSaved) setActiveSaved(null); else renderSlots();
+  if (savedDlg.open) paintUnsaved();
   renderSaved();
   let undone = false;
   toast(`"${gone.name}" dihapus`, {
@@ -341,7 +400,7 @@ function savedRow(s, i) {
   main.type = "button";
   main.title = `Pakai playlist "${s.name}"`;
   const text = el("span", "pl-saved-text");
-  text.append(el("span", "pl-saved-name", s.name), el("span", "pl-saved-meta", `${s.list.length} lagu`));
+  text.append(el("span", "pl-saved-name", s.name), el("span", "pl-saved-meta", `${s.list.length} lagu` + (s.id === activeSaved ? " · sedang dibuka" : "")));
   main.append(el("span", "pl-saved-n", String(i + 1)), text);
   main.onclick = () => switchTo(s.id);
   li.append(main);
@@ -350,8 +409,8 @@ function savedRow(s, i) {
   more.onclick = (e) => {
     e.stopPropagation();
     showMenu(more, [
-      { label: "Ganti nama", onClick: () => { renamingSaved = s.id; renderSaved(); } },
-      { label: "Timpa dengan playlist aktif", icon: "check", onClick: () => overwriteSaved(s.id) },
+      { label: "Ganti nama", icon: "edit", onClick: () => { renamingSaved = s.id; renderSaved(); } },
+      { label: "Duplikat", icon: "plus", onClick: () => duplicateSaved(s.id) },
       { label: "Hapus", icon: "trash", danger: true, onClick: () => deleteSaved(s.id) },
     ]);
   };
@@ -363,6 +422,12 @@ function renderSaved() {
   const saved = getSaved();
   $("#plSavedList").replaceChildren(...saved.map(savedRow));
   $("#plSavedEmpty").hidden = saved.length > 0;
+  paintUnsaved();
+}
+// the open playlist, when it was never saved, sits on top with a save button
+function paintUnsaved() {
+  $("#plSavedUnsaved").hidden = !unsaved();
+  $("#plSavedUnsavedName").textContent = store.get("lp-name", null) || "Playlist ini";
 }
 
 // quick-switch row: one lettered slot per saved playlist, hover shows its name, click switches straight away
@@ -460,6 +525,19 @@ async function removeAt(i) {
   save(); renderQueue(); pruneCache(true);
 }
 
+// the user's own name for a song; empty goes back to the drive file name / youtube title.
+// the name travels with the song (saved playlists, copy to a phone, breakdown)
+async function renameItem(i) {
+  const it = list[i];
+  if (!it) return;
+  const v = await promptDialog("Ganti nama lagu", it.title || "", { text: "Kosongkan untuk pakai nama file di Google Drive atau judul YouTube." });
+  if (v == null || list[i] !== it) return;
+  it.title = v || null;
+  save(); renderQueue();
+  if (!v) fetchTitle(it);
+  if (it === cur) { $("#title").textContent = it.title || "…"; updateMediaSession(); }
+}
+
 // swap a song's link in place: keeps its spot and note, looks the title up again
 const relinkBox = $("#relink");
 function relinkDetect() {
@@ -527,6 +605,7 @@ function renderQueue() {
   ol.hidden = !list.length;
   $("#offlineHint").hidden = !hasCache || !list.some((x) => x.type === "drive" && cached.has(x.id));
   $("#count").textContent = list.length ? `${list.length} lagu` : "";
+  paintState();
   const playing = isPlaying();
   const rows = list.map((it, i) => {
     const li = el("li", "q-item" + (i === idx ? " cur" : "") + (it.bad ? " bad" : ""));
@@ -565,6 +644,7 @@ function renderQueue() {
       e.stopPropagation();
       showMenu(more, [
         { label: it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive", icon: "link", href: it.url },
+        { label: "Ganti nama", icon: "edit", onClick: () => renameItem(i) },
         { label: "Ganti link", icon: "refresh", onClick: () => relink(i) },
         i > 0 && { label: "Pindah ke atas", icon: "up", onClick: () => moveItem(i, i - 1) },
         i < list.length - 1 && { label: "Pindah ke bawah", icon: "down", onClick: () => moveItem(i, i + 1) },
@@ -1683,7 +1763,7 @@ onRemote((keys) => {
   list.forEach(fetchTitle);
   renderQueue();
   activeSaved = store.get("lp-active-saved", null);
-  renderSlots();
+  renderSlots(); paintState();
   if (savedDlg.open) renderSaved();
 });
 

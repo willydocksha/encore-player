@@ -140,12 +140,16 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">Playlist latihan</p>
-          <h1 id="plName">Playlist</h1>
+          <!-- the name: click to rename -->
+          <h1><button class="pl-name-btn" type="button" id="plNameBtn" title="Ganti nama playlist"><span id="plName">Playlist</span><svg><use href="#i-edit"/></svg></button></h1>
+          <!-- saved automatically, or not saved yet (with a save button) -->
+          <p class="pl-state" id="plState" hidden></p>
         </div>
         <div class="pl-slots-row">
           <!-- one lettered slot per saved playlist: hover for its name, click to switch straight away -->
           <div class="pl-slots" id="plSlots"></div>
-          <button class="icon-btn" type="button" id="plSavedBtn" title="Playlist tersimpan: simpan, ganti nama, atau hapus"><svg><use href="#i-list"/></svg></button>
+          <button class="btn sm" type="button" id="plSavedBtn" title="Semua playlist: ganti, ganti nama, duplikat, hapus"><svg><use href="#i-list"/></svg><span>Playlist saya</span></button>
+          <button class="btn sm" type="button" id="plNewBtn" title="Mulai playlist baru yang masih kosong"><svg><use href="#i-plus"/></svg><span>Playlist baru</span></button>
         </div>
       </header>
 
@@ -763,22 +767,24 @@ https://youtu.be/…"></textarea>
 <dialog class="sheet small" id="plSaved">
   <form method="dialog" class="sheet-inner">
     <header class="sheet-head">
-      <h2>Playlist tersimpan</h2>
+      <h2>Playlist saya</h2>
       <button class="icon-btn" value="cancel" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
     </header>
-    <ol class="pl-saved-list" id="plSavedList"></ol>
-    <p class="ear-small" id="plSavedEmpty">Belum ada. Simpan playlist yang sedang aktif di bawah, lalu ganti-ganti kapan saja tanpa kehilangan yang lain.</p>
-    <div class="pl-saved-add" id="plSavedAdd">
-      <input id="plSavedName" type="text" maxlength="60" autocomplete="off" placeholder="Nama playlist, mis. Latihan Minggu" aria-label="Nama playlist">
-      <button class="btn primary" type="button" id="plSavedSave"><svg><use href="#i-plus"/></svg>Simpan playlist aktif</button>
+    <!-- the open playlist was never saved: offer it first -->
+    <div class="pl-saved-unsaved" id="plSavedUnsaved" hidden>
+      <span><b id="plSavedUnsavedName"></b><small>Sedang dibuka, belum disimpan</small></span>
+      <button class="btn primary sm" type="button" id="plSavedSave">Simpan</button>
     </div>
+    <ol class="pl-saved-list" id="plSavedList"></ol>
+    <p class="ear-small" id="plSavedEmpty">Belum ada playlist tersimpan. Simpan yang sedang dibuka, atau buat playlist baru. Playlist yang tersimpan menyimpan perubahannya sendiri.</p>
     <footer class="sheet-foot">
       <button class="btn" value="cancel">Tutup</button>
+      <button class="btn primary" type="button" id="plSavedNew"><svg><use href="#i-plus"/></svg>Playlist baru</button>
     </footer>
   </form>
 </dialog>
 
-<!-- asked when switching to another saved playlist while the active one is new or has unsaved changes -->
+<!-- asked when leaving the open playlist while it was never saved (saved ones keep their changes themselves) -->
 <dialog class="sheet small" id="plSwitch">
   <form method="dialog" class="sheet-inner">
     <header class="sheet-head">
@@ -788,7 +794,7 @@ https://youtu.be/…"></textarea>
     <p id="plSwitchText"></p>
     <footer class="sheet-foot">
       <button class="btn" value="cancel">Batal</button>
-      <button class="btn" value="discard">Ganti tanpa simpan</button>
+      <button class="btn" value="discard">Jangan simpan</button>
       <button class="btn primary" value="save">Simpan & ganti</button>
     </footer>
   </form>
