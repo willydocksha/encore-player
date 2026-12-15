@@ -65,6 +65,38 @@ def ffmpeg_to_wav(src: Path, dst: Path) -> None:
     )
 
 
+# recordings longer than this are handled the memory-lean way (a full service, not a single song)
+LONG_SONG = 600.0
+# longest recording the sections model gets; longer ones use the audio heuristic
+SECTIONS_MODEL_MAX = 1200.0
+
+
+def load_mono(path: Path, sr: int) -> tuple[np.ndarray, int]:
+    """librosa.load(path, sr=sr, mono=True), but a long file is read and resampled block by block.
+
+    librosa reads the whole stereo file at 44.1 khz first: ~2 gb for a 1h45 recording, per call.
+    """
+    info = sf.info(path)
+    if info.duration <= LONG_SONG:
+        return librosa.load(path, sr=sr, mono=True)
+    import soxr
+
+    out = np.empty(int(np.ceil(info.frames * sr / info.samplerate)) + sr, dtype=np.float32)
+    got = 0
+    stream = soxr.ResampleStream(info.samplerate, sr, 1, dtype="float32", quality="HQ")
+    with sf.SoundFile(path) as f:
+        blocks = f.blocks(blocksize=info.samplerate * 30, dtype="float32", always_2d=True)
+        for block in blocks:
+            # same downmix as librosa: the mean of the channels
+            y = stream.resample_chunk(block.mean(1), last=False)
+            out[got:got + len(y)] = y
+            got += len(y)
+    y = stream.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
+    out[got:got + len(y)] = y
+    got += len(y)
+    return out[:got], sr
+
+
 def ffmpeg_to_mp3(src: Path, dst: Path) -> None:
     subprocess.run(
         [ffmpeg(), "-y", "-loglevel", "error", "-i", str(src), "-b:a", "192k", str(dst)],
@@ -214,6 +246,13 @@ def parse_parts(raw) -> set[str]:
     return got or set(PARTS)
 
 
+# long recordings are separated in windows so memory stays flat (a 1h45 service needed tens of gb at once).
+# each window gets extra context on both sides that is cut off again, so the seams don't show.
+SEP_WINDOW = 300.0  # seconds; songs up to window + 2 * context run in one go, same as before
+SEP_CONTEXT = 10.0
+SEP_BLOCK = SR * 60  # frames per read when measuring the whole file
+
+
 def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] | None = None,
              bass_ft: bool = True, with_six: bool = True) -> dict[str, Path]:
     """htdemucs for all stems, then the htdemucs_ft bass specialist for a cleaner, more complete bass."""
@@ -221,14 +260,54 @@ def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] |
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
 
-    audio, _ = sf.read(src_wav, dtype="float32", always_2d=True)
-    wav = torch.from_numpy(audio.T.copy())
-    ref = wav.mean(0)
-    mean, std = ref.mean(), ref.std() + 1e-8
-    wav = (wav - mean) / std
-    n_samples = wav.shape[-1]
+    info = sf.info(src_wav)
+    total = info.frames
 
-    def run(model, lo: float, hi: float):
+    # loudness normalisation over the whole song, read block by block instead of all at once
+    n = s1 = s2 = 0.0
+    with sf.SoundFile(src_wav) as f:
+        for block in f.blocks(blocksize=SEP_BLOCK, dtype="float64", always_2d=True):
+            ref = block.mean(1)
+            n += len(ref)
+            s1 += ref.sum()
+            s2 += (ref * ref).sum()
+    mean = s1 / max(1.0, n)
+    std = float(np.sqrt(max(0.0, s2 / max(1.0, n) - mean * mean))) + 1e-8
+
+    # load the models once, they are reused for every window
+    model = get_model("htdemucs")
+    model.eval()
+    spec = None
+    try:
+        if bass_ft:
+            # the fine-tuned bag has one specialist per source; only the bass one is needed.
+            # it keeps short bass accents that htdemucs tends to hand to "other".
+            bag = get_model("htdemucs_ft")
+            bi = bag.sources.index("bass")
+            k = next(i for i, w in enumerate(bag.weights) if w[bi] > 0 and sum(w) == w[bi])
+            spec = bag.models[k]
+            spec.eval()
+    except Exception:
+        traceback.print_exc()
+    six = None
+    try:
+        if with_six:
+            # guitar and piano come from the 6-source model; the rest of "other" stays as pads/synths
+            six = get_model("htdemucs_6s")
+            six.eval()
+    except Exception:
+        traceback.print_exc()
+
+    # window bounds (frames): what is kept, and what is read around it for context
+    win, ctx = int(SEP_WINDOW * SR), int(SEP_CONTEXT * SR)
+    if total <= win + 2 * ctx:
+        windows = [(0, total)]
+    else:
+        windows = [(a, min(total, a + win)) for a in range(0, total, win)]
+
+    def run(model, wav, lo: float, hi: float):
+        n_samples = wav.shape[-1]
+
         def callback(info: dict) -> None:
             if on_progress and info.get("state") == "end":
                 on_progress(lo + (hi - lo) * min(1.0, info.get("segment_offset", 0) / max(1, n_samples)))
@@ -245,47 +324,52 @@ def separate(src_wav: Path, outdir: Path, on_progress: Callable[[float], None] |
             out = go("cpu")
         return (out * std + mean).cpu().numpy()
 
-    model = get_model("htdemucs")
-    model.eval()
-    sources = run(model, 0.0, 0.5)
-    stems = {name: sources[i].T for i, name in enumerate(model.sources)}
-
-    # the fine-tuned bag has one specialist per source; only the bass one is needed.
-    # it keeps short bass accents that htdemucs tends to hand to "other".
+    # every stem is written straight to disk, window after window
+    names = list(model.sources) + (["guitar", "piano"] if six else []) + ["other", "harmony"]
+    names = list(dict.fromkeys(names))
+    paths = {name: outdir / f"stem_{name}.wav" for name in names}
+    outs = {name: sf.SoundFile(p, "w", samplerate=SR, channels=info.channels) for name, p in paths.items()}
     try:
-        if bass_ft:
-            bag = get_model("htdemucs_ft")
-            bi = bag.sources.index("bass")
-            k = next(i for i, w in enumerate(bag.weights) if w[bi] > 0 and sum(w) == w[bi])
-            spec = bag.models[k]
-            spec.eval()
-            stems["bass"] = run(spec, 0.5, 0.7)[spec.sources.index("bass")].T
-    except Exception:
-        traceback.print_exc()
+        for w, (a, b) in enumerate(windows):
+            # this window's share of the progress bar
+            span = 1.0 / len(windows)
+            base = w * span
+            ra, rb = max(0, a - ctx), min(total, b + ctx)
+            audio, _ = sf.read(src_wav, start=ra, stop=rb, dtype="float32", always_2d=True)
+            wav = (torch.from_numpy(audio.T.copy()) - mean) / std
+            keep = slice(a - ra, a - ra + (b - a))
 
-    # guitar and piano come from the 6-source model; the rest of "other" stays as pads/synths
-    try:
-        if with_six:
-            six = get_model("htdemucs_6s")
-            six.eval()
-            out6 = run(six, 0.7, 1.0)
-            for name in ("guitar", "piano"):
-                stems[name] = out6[six.sources.index(name)].T
-    except Exception:
-        traceback.print_exc()
+            sources = run(model, wav, base, base + span * 0.5)
+            stems = {name: sources[i].T[keep] for i, name in enumerate(model.sources)}
+            try:
+                if spec is not None:
+                    # copy, so the rest of the specialist's output can be freed
+                    stems["bass"] = run(spec, wav, base + span * 0.5, base + span * 0.7)[spec.sources.index("bass")].T[keep].copy()
+            except Exception:
+                traceback.print_exc()
+            try:
+                if six is not None:
+                    out6 = run(six, wav, base + span * 0.7, base + span)
+                    for name in ("guitar", "piano"):
+                        stems[name] = out6[six.sources.index(name)].T[keep].copy()
+                    del out6
+            except Exception:
+                traceback.print_exc()
+            del wav
 
-    # chords read all harmony instruments together (same as the old "other" stem)
-    harmony = audio - stems["bass"] - stems["drums"] - stems["vocals"]
-    # "other" is whatever is left, so all stems always add up to the original mix
-    stems["other"] = harmony - stems.get("guitar", 0) - stems.get("piano", 0)
-
-    paths: dict[str, Path] = {}
-    for name, data in stems.items():
-        p = outdir / f"stem_{name}.wav"
-        sf.write(p, data, SR)
-        paths[name] = p
-    paths["harmony"] = outdir / "stem_harmony.wav"
-    sf.write(paths["harmony"], harmony, SR)
+            # chords read all harmony instruments together (same as the old "other" stem)
+            mix = audio[keep]
+            harmony = mix - stems["bass"] - stems["drums"] - stems["vocals"]
+            # "other" is whatever is left, so all stems always add up to the original mix
+            stems["other"] = harmony - stems.get("guitar", 0) - stems.get("piano", 0)
+            stems["harmony"] = harmony
+            for name, out in outs.items():
+                # a model that failed in a later window: silence keeps the stem in step with the others
+                out.write(stems[name] if name in stems else np.zeros_like(mix))
+            del sources, stems, audio, mix, harmony
+    finally:
+        for out in outs.values():
+            out.close()
 
     return paths
 
@@ -434,7 +518,7 @@ def parallel_pyin(y: np.ndarray, on_progress: Callable[[float], None] | None = N
 
 def transcribe_bass(bass_wav: Path, on_progress: Callable[[float], None] | None = None, ai: bool = True) -> list[dict]:
     sr, hop, frame = PYIN_SR, PYIN_HOP, PYIN_FRAME
-    y, _ = librosa.load(bass_wav, sr=sr, mono=True)
+    y, _ = load_mono(bass_wav, sr)
     if not np.any(y):
         return []
 
@@ -535,7 +619,7 @@ VOCAL_GATE_DB = -20.0  # on a test song: drops half the intro / interlude bleed,
 def transcribe_vocals(vocals_wav: Path, on_progress: Callable[[float], None] | None = None) -> dict:
     """sung melody: notes plus the continuous pitch contour (vibrato, slides) for display."""
     sr, hop, frame = PYIN_SR, PYIN_HOP, PYIN_FRAME
-    y, _ = librosa.load(vocals_wav, sr=sr, mono=True)
+    y, _ = load_mono(vocals_wav, sr)
     frame_t = hop / sr
     if not np.any(y):
         return {"notes": [], "contour": {"t0": 0.0, "step": frame_t, "midi": []}}
@@ -655,17 +739,42 @@ def quiet_stdout():
                 sys.stdout = _quiet_saved
 
 
+def basic_pitch_events(path: Path, model_path, **kw) -> list:
+    """basic pitch predict() events; a long file goes through in windows (its frame matrices grow with length)."""
+    import tempfile
+    from basic_pitch.inference import predict
+
+    info = sf.info(path)
+    if info.duration <= LONG_SONG:
+        return list(predict(str(path), model_path, **kw)[2])
+    win, ctx = int(SEP_WINDOW * info.samplerate), int(2 * info.samplerate)
+    events = []
+    with tempfile.TemporaryDirectory() as td:
+        part = Path(td) / "part.wav"
+        for a in range(0, info.frames, win):
+            b = min(info.frames, a + win)
+            ra = max(0, a - ctx)
+            y, _ = sf.read(path, start=ra, stop=min(info.frames, b + ctx), dtype="float32", always_2d=True)
+            sf.write(part, y, info.samplerate)
+            del y
+            off, lo, hi = ra / info.samplerate, a / info.samplerate, b / info.samplerate
+            # keep the notes that start inside this window, on the song's own clock
+            for e in predict(str(part), model_path, **kw)[2]:
+                if lo <= e[0] + off < hi:
+                    events.append((e[0] + off, e[1] + off, *e[2:]))
+    return events
+
+
 def basic_pitch_notes(bass_wav: Path) -> list[dict]:
     """note-level transcription with spotify basic pitch, reduced to a single line."""
     from basic_pitch import FilenameSuffix, build_icassp_2022_model_path
-    from basic_pitch.inference import predict
 
     # always the onnx model: no tensorflow / coreml needed (and none exist for python 3.14)
     model_path = build_icassp_2022_model_path(FilenameSuffix.onnx)
 
     with quiet_stdout():
-        _, _, events = predict(
-            str(bass_wav), model_path,
+        events = basic_pitch_events(
+            bass_wav, model_path,
             onset_threshold=0.5, frame_threshold=0.3, minimum_note_length=50,
             minimum_frequency=29, maximum_frequency=400, melodia_trick=True,
         )
@@ -788,7 +897,7 @@ def beat_this_model():
 
 def detect_beats(mix_wav: Path, ai: bool = True) -> tuple[float, list[float], list[float]]:
     """returns (bpm, beats, downbeats). uses beat_this, librosa without ai (downbeats guessed)."""
-    y, sr = librosa.load(mix_wav, sr=22050, mono=True)
+    y, sr = load_mono(mix_wav, 22050)
     try:
         if not ai:
             raise ImportError("classic mode")
@@ -1061,8 +1170,8 @@ def detect_chords(other_wav: Path, bass_wav: Path, beats: list[float],
                   bass_notes: list[dict], downbeats: list[float] | None = None) -> tuple[list[dict], str, list[dict]]:
     """chords per segment, the song's key, and the key sections [{t, key}] (more than one on a modulation)."""
     sr, hop = 22050, 2048
-    y_o, _ = librosa.load(other_wav, sr=sr, mono=True)
-    y_b, _ = librosa.load(bass_wav, sr=sr, mono=True)
+    y_o, _ = load_mono(other_wav, sr)
+    y_b, _ = load_mono(bass_wav, sr)
     n = min(len(y_o), len(y_b))
     y = y_o[:n] + 0.6 * y_b[:n]
 
@@ -1286,12 +1395,11 @@ POLY_RANGE = {"piano": (27.5, 4200.0), "guitar": (80.0, 1400.0)}
 def transcribe_poly(stem_path: Path, part: str) -> list[dict]:
     """all notes of a chordal part with basic pitch; quiet bleed from other instruments is dropped."""
     from basic_pitch import FilenameSuffix, build_icassp_2022_model_path
-    from basic_pitch.inference import predict
 
     lo, hi = POLY_RANGE[part]
     with quiet_stdout():
-        _, _, events = predict(
-            str(stem_path), build_icassp_2022_model_path(FilenameSuffix.onnx),
+        events = basic_pitch_events(
+            stem_path, build_icassp_2022_model_path(FilenameSuffix.onnx),
             onset_threshold=0.5, frame_threshold=0.3, minimum_note_length=70,
             minimum_frequency=lo, maximum_frequency=hi, melodia_trick=True,
         )
@@ -1299,7 +1407,7 @@ def transcribe_poly(stem_path: Path, part: str) -> list[dict]:
         return []
     # loudness of the stem itself: a note only counts where this part is actually playing
     sr, hop = 11025, 110
-    y, _ = librosa.load(stem_path, sr=sr, mono=True)
+    y, _ = load_mono(stem_path, sr)
     db = librosa.amplitude_to_db(librosa.feature.rms(y=y, frame_length=hop * 2, hop_length=hop)[0], ref=np.max)
     peak = max(e[3] for e in events) or 1.0
     out = []
@@ -1359,7 +1467,7 @@ DRUM_VERSION = 3  # bump to rebuild drum hits of saved songs from their drum ste
 def drum_hits(drums_path: Path) -> dict[str, list[float]]:
     """find every drum hit on the drum stem, then label it (kick, snare, hi-hat, tom) from its spectral shape."""
     sr, hop = 22050, 128
-    y, _ = librosa.load(drums_path, sr=sr, mono=True)
+    y, _ = load_mono(drums_path, sr)
     empty = {k: [] for k in DRUM_VOICES}
     if not np.any(y):
         return empty
@@ -1441,7 +1549,7 @@ def stem_layers(stem_paths: dict[str, Path], hits: bool = True) -> dict:
     for name, p in stem_paths.items():
         if not Path(p).exists():
             continue
-        y, _ = librosa.load(p, sr=sr, mono=True)
+        y, _ = load_mono(p, sr)
         rms = librosa.feature.rms(y=y, frame_length=hop * 2, hop_length=hop)[0]
         db = librosa.amplitude_to_db(rms, ref=np.max(rms) + 1e-9)
         activity[name] = [int(np.clip(100 + d * 100 / 50, 0, 100)) for d in db]  # -50..0 db -> 0..100
@@ -1483,7 +1591,7 @@ def section_features(stem_paths: dict[str, Path], bars: np.ndarray, keys: list[d
     ys = {}
     for name, p in stem_paths.items():
         if Path(p).exists():
-            ys[name], _ = librosa.load(p, sr=SEC_SR, mono=True)
+            ys[name], _ = load_mono(p, SEC_SR)
     n = min(len(y) for y in ys.values())
     ys = {k: y[:n] for k, y in ys.items()}
     mix = sum(ys.values())
@@ -1686,7 +1794,7 @@ def numbered(parts: list[dict]) -> list[dict]:
 
 def bar_singing(vocal_path: Path, bars: np.ndarray) -> np.ndarray:
     """share of each bar with singing, from the vocal stem alone (the same measure section_features uses)."""
-    y, _ = librosa.load(vocal_path, sr=SEC_SR, mono=True)
+    y, _ = load_mono(vocal_path, SEC_SR)
     vdb = librosa.amplitude_to_db(librosa.feature.rms(y=y, hop_length=SEC_HOP)[0] + 1e-9)
     sing = (vdb > np.percentile(vdb, 95) + VOCAL_ON_DB).astype(float)
     edges = np.clip(librosa.time_to_frames(bars, sr=SEC_SR, hop_length=SEC_HOP), 0, len(sing) - 1)
@@ -1773,6 +1881,10 @@ MODEL_KINDS = {"start": "intro", "intro": "intro", "verse": "verse", "chorus": "
 def detect_sections_model(stem_paths: dict[str, Path], downbeats: list[float], duration: float) -> list[dict]:
     """song parts from the All-In-One model (needs torch: the ai engine); raises when it can't run."""
     from structure import segments
+
+    # its attention grows with the length: a whole service would not fit in memory, the heuristic takes it
+    if duration > SECTIONS_MODEL_MAX:
+        raise RuntimeError(f"too long for the sections model ({duration:.0f} s)")
 
     bars = song_bars(downbeats, duration)
     merged: list[dict] = []
@@ -1953,7 +2065,8 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai", par
     # independent jobs run in the background while bass and vocals are transcribed here
     from concurrent.futures import ThreadPoolExecutor
 
-    pool = ThreadPoolExecutor(max_workers=4)
+    # a long recording runs these one at a time beside the main thread, so they don't all hold it in memory at once
+    pool = ThreadPoolExecutor(max_workers=1 if duration > LONG_SONG else 4)
     try:
         # beats only need the mix
         beat_job = pool.submit(detect_beats, src_wav, ai)
