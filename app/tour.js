@@ -32,7 +32,7 @@ const tours = {
     {
       target: "#openEditor",
       title: "Tambah lagu",
-      text: "Tempel link YouTube atau Google Drive. Bisa juga langsung tempel satu chat daftar lagu dari WhatsApp, judul dan catatannya ikut terbaca.",
+      text: "Tempel link YouTube atau Google Drive. Bisa juga langsung tempel satu chat daftar lagu dari WhatsApp, judul dan catatannya ikut terbaca. Punya file sendiri (MP3, M4A, WAV, atau video MP4/MOV/WebM)? Pilih File dari perangkat di jendela yang sama, atau tarik filenya langsung ke halaman ini.",
     },
     {
       target: ".pl-slots-row",
@@ -42,7 +42,7 @@ const tours = {
     {
       target: ".queue-card",
       title: "Antrian lagu",
-      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk ganti nama lagu, buka link asli, ganti link, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
+      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk ganti nama lagu, buka link asli, ganti link, breakdown, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
     },
     {
       target: "#player .transport, #player .transport-sub",
@@ -62,7 +62,7 @@ const tours = {
     {
       target: ".tools .tool.pitch",
       title: "Nada",
-      text: "Naikkan atau turunkan setengah nada tanpa mengubah tempo, misalnya untuk lagu yang distem Eb. Disimpan per lagu. Khusus lagu Google Drive.",
+      text: "Naikkan atau turunkan setengah nada tanpa mengubah tempo, misalnya untuk lagu yang distem Eb. Disimpan per lagu. Khusus lagu Google Drive dan file dari perangkat.",
     },
     {
       target: ".tools .ab-tool",
@@ -77,7 +77,7 @@ const tours = {
     {
       target: ".tools .tool.eq",
       title: "Equalizer & volume",
-      text: "EQ 10 band dengan preset, Ratakan volume supaya lagu yang terlalu keras atau pelan jadi setara, dan volume sampai 200 untuk lagu Drive. Klik angka volume atau double-click slidernya untuk kembali ke 100; ikon speaker untuk mute.",
+      text: "EQ 10 band dengan preset, Ratakan volume supaya lagu yang terlalu keras atau pelan jadi setara, dan volume sampai 200 untuk lagu Drive dan file dari perangkat. Klik angka volume atau double-click slidernya untuk kembali ke 100; ikon speaker untuk mute.",
     },
     {
       target: '.nav-item[data-nav="bass"], .nav-item[data-nav="ear"], .nav-item[data-nav="tuner"], .nav-item[data-nav="metro"]',
@@ -106,7 +106,7 @@ const tours = {
     {
       target: "#jobForm",
       title: "Tambah lagu",
-      text: "Tempel link YouTube atau Google Drive, atau pilih file audio, lalu klik Analisis. File juga bisa langsung ditarik ke mana saja di halaman ini.",
+      text: "Tempel link YouTube atau Google Drive, atau pilih file audio, lalu klik Analisis. File video (MP4, MOV, MKV, dll.) juga bisa: suaranya diambil otomatis oleh Encore App. File juga bisa langsung ditarik ke mana saja di halaman ini.",
     },
     {
       target: "#modeRow",

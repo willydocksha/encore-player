@@ -1,6 +1,6 @@
 // playlist section (encore): youtube + google drive practice player with playlist, a-b loop, speed, pitch, offline drive audio
 
-import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, parseLink, toast, confirmDialog, promptDialog, showMenu, server, media, onKeys } from "./core.js";
+import { $, $$, el, icon, setIcon, store, fmtTime, textOverflows, parseLink, toast, confirmDialog, promptDialog, showMenu, server, media, onKeys, router } from "./core.js";
 // waits for the first sync, so the state below already includes what the other page saved
 import { onRemote, appBase } from "./sync.js";
 import { pitchNode, fmtSemis, clampSemis } from "./pitch.js";
@@ -8,7 +8,9 @@ import { startShare, stopShare, share, shareUrl, qrSvg, receiveShare } from "./p
 import { cleanCode } from "./metrosync.js";
 
 const audio = $("#audio");
-let list = store.get("lp-playlist", []); // [{url,type,id,start,title,note,bad,marks:[{t,name}]}]
+let list = store.get("lp-playlist", []); // [{url,type,id,start,title,note,bad,marks:[{t,name}]}]; type yt | drive | file
+// source label of a song
+const srcName = (it) => (it.type === "yt" ? "YouTube" : it.type === "file" ? "File" : "Drive");
 let idx = store.get("lp-index", -1);
 let repeat = store.get("lp-repeat", "off"); // off | all | one
 let shuffle = store.get("lp-shuffle", false);
@@ -61,7 +63,7 @@ export function extract(text) {
 
 // ------------------------------------------------------------------ titles
 async function fetchTitle(item) {
-  if (item.title) return;
+  if (item.title || item.type === "file") return;
   try {
     const r = await fetch(`/title?type=${item.type}&id=${encodeURIComponent(item.id)}`);
     if (!r.ok) return;
@@ -149,6 +151,71 @@ export function addToPlaylist(url, title, clip = null) {
   prefetchAll();
   return true;
 }
+
+// ------------------------------------------------------------------ local files (picker + drag & drop)
+// the audio is kept in the same cache as offline drive songs (under its own id), so it survives a reload
+// and is handed to the encore app like a drive song. video files play their sound track only.
+const isMediaFile = (f) => /^(audio|video)\//.test(f.type) || /\.(mp3|wav|flac|m4a|ogg|oga|aac|opus|webm|mp4|m4v|mov|mkv|avi)$/i.test(f.name);
+// check that this browser can decode the file before keeping it (mkv/avi often can't)
+function playable(blob) {
+  return new Promise((done) => {
+    const a = new Audio(), u = URL.createObjectURL(blob);
+    const end = (ok) => { clearTimeout(t); a.removeAttribute("src"); a.load(); URL.revokeObjectURL(u); done(ok); };
+    const t = setTimeout(() => end(false), 8000);
+    a.preload = "metadata";
+    a.onloadedmetadata = () => end(true);
+    a.onerror = () => end(false);
+    a.src = u;
+  });
+}
+async function addFiles(files) {
+  files = [...files];
+  const picked = files.filter(isMediaFile);
+  if (!picked.length) { toast("Itu bukan file audio atau video", { error: true }); return; }
+  if (!hasCache) { toast("Browser ini tidak bisa menyimpan file lagu", { error: true }); return; }
+  const added = [], bad = [];
+  for (const f of picked) {
+    if (!(await playable(f))) { bad.push(f.name); continue; }
+    const id = "file-" + newId();
+    const type = f.type || "application/octet-stream";
+    try {
+      await (await caches.open(AUDIO_CACHE)).put(driveKey(id), new Response(f, { headers: { "Content-Type": type, "Content-Length": String(f.size) } }));
+    } catch { bad.push(f.name); continue; }
+    cached.add(id);
+    added.push({ url: "", type: "file", id, file: f.name, title: f.name.replace(/\.[^.]+$/, ""), note: null });
+  }
+  if (bad.length) toast(`${bad.length === 1 ? `“${bad[0]}”` : `${bad.length} file`} tidak bisa diputar di browser ini. Pakai MP3, M4A, WAV, MP4, atau WebM.`, { error: true, ms: 8000 });
+  if (!added.length) return;
+  const wasEmpty = !list.length;
+  list.push(...added);
+  save(); renderQueue();
+  if (editor.open) editor.close();
+  toast(`${added.length} lagu dari file ditambahkan`);
+  if (wasEmpty) playIndex(0, false);
+  // give the app a copy, so the other page (online / app) can play it too
+  shareCached();
+}
+$("#plFileInput").addEventListener("change", (e) => {
+  if (e.target.files.length) addFiles(e.target.files);
+  e.target.value = "";
+});
+// drag files anywhere on the playlist page
+let dropDepth = 0;
+const onPlaylist = () => router.current === "playlist";
+window.addEventListener("dragenter", (e) => {
+  if (!onPlaylist() || !e.dataTransfer?.types.includes("Files")) return;
+  dropDepth++;
+  $("#plDropzone").hidden = false;
+});
+window.addEventListener("dragleave", () => { if (--dropDepth <= 0) { dropDepth = 0; $("#plDropzone").hidden = true; } });
+window.addEventListener("dragover", (e) => { if (onPlaylist()) e.preventDefault(); });
+window.addEventListener("drop", (e) => {
+  if (!onPlaylist()) return;
+  e.preventDefault();
+  dropDepth = 0;
+  $("#plDropzone").hidden = true;
+  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
 
 function setName(n) {
   store.set("lp-name", n);
@@ -530,9 +597,9 @@ async function removeAt(i) {
 async function renameItem(i) {
   const it = list[i];
   if (!it) return;
-  const v = await promptDialog("Ganti nama lagu", it.title || "", { text: "Kosongkan untuk pakai nama file di Google Drive atau judul YouTube." });
+  const v = await promptDialog("Ganti nama lagu", it.title || "", { text: it.type === "file" ? "Kosongkan untuk pakai nama file." : "Kosongkan untuk pakai nama file di Google Drive atau judul YouTube." });
   if (v == null || list[i] !== it) return;
-  it.title = v || null;
+  it.title = v || (it.type === "file" ? it.file.replace(/\.[^.]+$/, "") : null);
   save(); renderQueue();
   if (!v) fetchTitle(it);
   if (it === cur) { $("#title").textContent = it.title || "…"; updateMediaSession(); }
@@ -610,7 +677,7 @@ function renderQueue() {
   const rows = list.map((it, i) => {
     const li = el("li", "q-item" + (i === idx ? " cur" : "") + (it.bad ? " bad" : ""));
     li.dataset.i = i;
-    li.title = it.url;
+    li.title = it.url || it.file || "";
     const grip = el("span", "q-grip");
     grip.append(icon("grip"));
     grip.addEventListener("pointerdown", (e) => startDrag(e, i, li));
@@ -618,9 +685,11 @@ function renderQueue() {
     const num = el("span", "q-num");
     if (i === idx && playing) num.append(eqIcon()); else num.textContent = i + 1;
     const body = el("div", "q-body");
-    body.append(el("span", "q-title", it.title || it.url));
+    body.append(el("span", "q-title", it.title || it.url || it.file));
     const sub = el("span", "q-sub");
-    sub.append(el("span", null, it.type === "yt" ? "YouTube" : "Drive"));
+    sub.append(el("span", null, srcName(it)));
+    // a local file added on another device (or browser) has no audio here
+    if (it.type === "file" && !cached.has(it.id) && !onApp.has(it.id)) sub.append(el("span", "q-note", "file tidak ada di perangkat ini"));
     if (it.type === "drive" && hasCache) { const d = el("span", "q-dl"); d.dataset.dl = it.id; paintDl(d, it.id); sub.append(d); }
     if (it.note) sub.append(el("span", "q-note", it.note));
     body.append(sub);
@@ -632,20 +701,23 @@ function renderQueue() {
       b.onclick = (e) => { e.stopPropagation(); sendToBass(it); };
       acts.append(b);
     }
-    const open = el("a", "icon-btn");
-    open.href = it.url; open.target = "_blank"; open.rel = "noopener noreferrer";
-    open.title = it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive";
-    open.append(icon("link"));
-    open.onclick = (e) => e.stopPropagation();
-    acts.append(open);
+    // local files have no page to open
+    if (it.url) {
+      const open = el("a", "icon-btn");
+      open.href = it.url; open.target = "_blank"; open.rel = "noopener noreferrer";
+      open.title = it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive";
+      open.append(icon("link"));
+      open.onclick = (e) => e.stopPropagation();
+      acts.append(open);
+    }
     const more = el("button", "icon-btn");
     more.type = "button"; more.title = "Lainnya"; more.append(icon("more"));
     more.onclick = (e) => {
       e.stopPropagation();
       showMenu(more, [
-        { label: it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive", icon: "link", href: it.url },
+        it.url && { label: it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive", icon: "link", href: it.url },
         { label: "Ganti nama", icon: "edit", onClick: () => renameItem(i) },
-        { label: "Ganti link", icon: "refresh", onClick: () => relink(i) },
+        it.url && { label: "Ganti link", icon: "refresh", onClick: () => relink(i) },
         i > 0 && { label: "Pindah ke atas", icon: "up", onClick: () => moveItem(i, i - 1) },
         i < list.length - 1 && { label: "Pindah ke bawah", icon: "down", onClick: () => moveItem(i, i + 1) },
         canBreakdown(it) && { label: "Breakdown lagu ini", icon: "bass", onClick: () => sendToBass(it) },
@@ -706,12 +778,22 @@ function startDrag(e, i, li) {
 }
 
 // a server without youtube can still take google drive songs
-const canBreakdown = (it) => server.bass && (server.youtube || it.type === "drive");
+// a local file needs its audio on this device (it gets uploaded)
+const canBreakdown = (it) => server.bass && (it.type === "file" ? cached.has(it.id) : server.youtube || it.type === "drive");
 
 // hand a song to the breakdown section (needs the encore server)
-let bassSend = null;
+let bassSend = null, bassFile = null;
 export function onSendToBass(fn) { bassSend = fn; }
+export function onSendFileToBass(fn) { bassFile = fn; }
 async function sendToBass(it) {
+  // local file: upload the stored copy
+  if (it.type === "file") {
+    try {
+      const r = await (await caches.open(AUDIO_CACHE)).match(driveKey(it.id));
+      if (r) bassFile?.(new File([await r.blob()], it.file || "audio", { type: r.headers.get("content-type") || "" }), it.title);
+    } catch {}
+    return;
+  }
   // a drive song cached here but not on the app yet: hand it over first, so breakdown doesn't download it again
   if (it.type === "drive" && cached.has(it.id) && !onApp.has(it.id) && appBase() != null) {
     try { const r = await (await caches.open(AUDIO_CACHE)).match(driveKey(it.id)); if (r) await giveToApp(it.id, await r.blob()); } catch {}
@@ -810,7 +892,7 @@ export function playIndex(i, autoplay = true, at = null) {
   showMsg("");
   clipDone = false;
   A = B = null; updateAB();
-  $("#srcBadge").textContent = it.type === "yt" ? "YouTube" : "Drive";
+  $("#srcBadge").textContent = srcName(it);
   $("#title").textContent = it.title || "Memuat…";
   $("#nowNote").textContent = it.note || "";
   $("#nowNote").hidden = !it.note;
@@ -831,7 +913,7 @@ export function playIndex(i, autoplay = true, at = null) {
     $("#media").className = "media is-audio";
     const setSrc = (src, offline) => {
       if (tok !== loadTok) return;
-      $("#note").textContent = offline ? "Audio Google Drive · tersimpan offline" : "Audio Google Drive";
+      $("#note").textContent = it.type === "file" ? "File dari perangkat" : offline ? "Audio Google Drive · tersimpan offline" : "Audio Google Drive";
       audio.loop = false;
       audio.src = src;
       // a clip starts at its own start time (youtube takes it as a player option instead)
@@ -855,6 +937,8 @@ export function playIndex(i, autoplay = true, at = null) {
     else if (cached.has(it.id)) cachedURL(it.id).then((u) => { if (u) blobURLs.set(it.id, u); setSrc(u || net, !!u); });
     // the encore app has it: copy it over first (local, quick) instead of streaming from drive
     else if (onApp.has(it.id)) cacheDrive(it.id).then(async (ok) => { const u = ok ? await cachedURL(it.id) : null; if (u) blobURLs.set(it.id, u); setSrc(u || net, !!u); });
+    // a local file that isn't on this device: nothing to stream
+    else if (it.type === "file") { audio.pause(); audio.removeAttribute("src"); markBad("File ini ditambahkan di perangkat lain, audionya tidak ada di sini. Tambahkan lagi filenya di perangkat ini."); }
     else setSrc(net, false);
   }
   // one failing step must not leave the queue out of sync with the player
@@ -912,7 +996,7 @@ function markBad(text) {
   // skip only while some other song can still play, otherwise repeat all would loop forever
   if ((autonext || repeat === "all") && list.length > 1 && list.some((x) => !x.bad)) setTimeout(() => nextTrack(true), 2500);
 }
-audio.onerror = () => { if (audio.getAttribute("src")) markBad('Audio Drive tidak bisa diputar. Pastikan file dibagikan "Siapa saja yang memiliki link" dan berupa audio, lalu salin ulang link-nya dari tombol Bagikan.'); };
+audio.onerror = () => { if (audio.getAttribute("src")) markBad(cur?.type === "file" ? "File ini tidak bisa diputar di browser ini." : 'Audio Drive tidak bisa diputar. Pastikan file dibagikan "Siapa saja yang memiliki link" dan berupa audio, lalu salin ulang link-nya dari tombol Bagikan.'); };
 audio.onplaying = () => { eqWake(); if (cur) cur.bad = false; media.claim("playlist"); renderQueue(); };
 audio.onpause = renderQueue;
 audio.onended = onEnded;
@@ -1259,7 +1343,7 @@ setInterval(() => {
 // called on every song change
 function normTrack() {
   live = [];
-  if (norm && cur?.type === "drive" && cached.has(cur.id)) measure(cur.id);
+  if (norm && cur && cur.type !== "yt" && cached.has(cur.id)) measure(cur.id);
   applyNorm(true);
 }
 function paintNorm(d = normDb()) {
@@ -1678,7 +1762,8 @@ async function prefetchAll() {
     await loadAppIds(); // see what the app already holds before asking drive
     for (;;) {
       const start = Math.max(idx, 0), order = [...list.slice(start), ...list.slice(0, start)];
-      const it = order.find((x) => x.type === "drive" && !cached.has(x.id) && !failed.has(x.id));
+      // local files only come from the app (added on the other page)
+      const it = order.find((x) => (x.type === "drive" || (x.type === "file" && onApp.has(x.id))) && !cached.has(x.id) && !failed.has(x.id));
       if (!it) break;
       if (await cacheDrive(it.id)) { prepareAround(); renderQueue(); } else failed.add(it.id);
     }
@@ -1688,8 +1773,8 @@ async function prefetchAll() {
 // drive ids worth keeping cached: the active list, plus every saved playlist (so switching
 // between saved playlists reuses what's already downloaded instead of fetching it again)
 function keepCachedIds() {
-  const ids = new Set(list.filter((x) => x.type === "drive").map((x) => x.id));
-  for (const s of getSaved()) for (const x of s.list) if (x.type === "drive") ids.add(x.id);
+  const ids = new Set(list.filter((x) => x.type !== "yt").map((x) => x.id));
+  for (const s of getSaved()) for (const x of s.list) if (x.type !== "yt") ids.add(x.id);
   return ids;
 }
 // drop downloads of songs that left the playlist AND aren't in any saved playlist either;
@@ -1715,7 +1800,7 @@ async function pruneCache(fromEdit = false) {
 async function prepareAround() {
   if (!hasCache || idx < 0 || !list.length) return;
   const n = list.length;
-  const want = new Set([idx, (idx + 1) % n, (idx - 1 + n) % n].map((i) => list[i]).filter((x) => x?.type === "drive").map((x) => x.id));
+  const want = new Set([idx, (idx + 1) % n, (idx - 1 + n) % n].map((i) => list[i]).filter((x) => x && x.type !== "yt").map((x) => x.id));
   for (const [id, u] of blobURLs) if (!want.has(id) && audio.src !== u) { URL.revokeObjectURL(u); blobURLs.delete(id); }
   for (const id of want) if (cached.has(id) && !blobURLs.has(id)) { const u = await cachedURL(id); if (u) blobURLs.set(id, u); }
   // measure the current and neighbouring songs so their gain is ready when they start
@@ -1727,7 +1812,7 @@ function updateMediaSession() {
   if (!("mediaSession" in navigator) || !cur) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: cur.title || "Encore", artist: cur.type === "yt" ? "YouTube" : "Google Drive",
+      title: cur.title || "Encore", artist: cur.type === "drive" ? "Google Drive" : srcName(cur),
       album: `Playlist · ${idx + 1}/${list.length}`, artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }],
     });
     navigator.mediaSession.playbackState = isPlaying() ? "playing" : "paused";

@@ -4,7 +4,7 @@
 
 Teman latihan musikmu. Encore punya empat bagian:
 
-- **Playlist**: media player latihan dari link YouTube dan Google Drive, dengan loop A–B dan kecepatan. Jalan di mana saja, termasuk Vercel dan HP.
+- **Playlist**: media player latihan dari link YouTube, Google Drive, dan file di perangkat, dengan loop A–B dan kecepatan. Jalan di mana saja, termasuk Vercel dan HP.
 - **Breakdown**: memisahkan instrumen (drum, bass, vokal, gitar, piano, lainnya), menampilkan not bass, melodi vokal, dan chord-nya. Prosesnya berat, jadi Breakdown hanya jalan di **Encore App** (Mac, Windows, Linux) di komputer pengguna. Di versi web, menu Breakdown berisi halaman download app-nya. Kalau Encore App sudah terpasang dan dibuka, klik **Hubungkan** sekali: Breakdown langsung jalan di halaman web itu (browser meminta izin jaringan lokal), tanpa buka `localhost:8765`. Saat Encore App dibuka, ia memilih sendiri: halaman online kalau ada internet dan browser bawaannya Chromium, selain itu `localhost:8765` (jalan offline). Update app di Mac dipasang oleh app sendiri lewat tombol **Update sekarang** (unduh, ganti app, nyala lagi), jadi tidak ada peringatan *Open Anyway* lagi. Di browser yang menolak (misalnya Safari), halaman menunjukkan langkah izin atau arahan membuka `localhost:8765`, yang tetap jalan offline.
 - **Perfect Pitch**: latihan mengenali nada tanpa acuan, level demi level.
 - **Tuner**: stem gitar, bass, ukulele, atau biola lewat mikrofon atau audio interface, sekaligus cek nada apa yang sedang masuk dan frekuensi mana yang terlalu kencang saat slap.
@@ -70,6 +70,7 @@ tampilan Breakdown (app/bass.js): not, tab, chord, mixer stem
 ## Playlist
 
 - Playlist dari daftar link (YouTube & Google Drive bisa dicampur), auto next
+- **File dari perangkat**: pilih (bisa banyak sekaligus) di jendela Tambah lagu, atau tarik file ke halaman Playlist. Audio (MP3, M4A, WAV, FLAC, OGG) dan video (MP4, MOV, WebM; yang diputar suaranya). Format yang tidak bisa diputar browser (sering MKV/AVI) ditolak dengan pesan. Filenya disimpan di browser itu (bukan diupload ke mana-mana) dan dibagi ke Encore App kalau tersambung; di perangkat lain lagu ini tampil "file tidak ada di perangkat ini". Tombol Breakdown mengupload salinannya ke Encore App
 - Bisa langsung tempel chat daftar lagu (mis. dari WhatsApp). Judul `1) Nama Lagu`, catatan seperti *Chorus saja*, dan nama ibadah ikut terbaca, dengan preview sebelum ditambahkan
 - Geser lagu untuk mengubah urutan
 - Prev / Play / Pause / Stop / Next, lompat ±5s dan ±10s
@@ -87,7 +88,7 @@ File Google Drive harus dibagikan sebagai **"Siapa saja yang memiliki link"**.
 
 ## Breakdown
 
-- Tarik file audio atau tempel link YouTube / Google Drive. Lagu masuk antrian dan dianalisis satu per satu oleh Encore App; tab browser boleh ditutup, asal app-nya tetap jalan
+- Tarik file audio atau video (MP4, MOV, MKV, dll., suaranya diambil dengan ffmpeg di app) atau tempel link YouTube / Google Drive. Lagu masuk antrian dan dianalisis satu per satu oleh Encore App; tab browser boleh ditutup, asal app-nya tetap jalan
 - Dua mode:
   - **Cepat** (default, bawaan app, tanpa AI): pemisahan dengan masker spektral. Drum dari HPSS; vokal dari bunyi harmonik yang di tengah stereo dan tidak berulang (REPET-SIM); bass dari sisa harmonik di bawah ±180 Hz; sisanya "lainnya". Sekitar 1 menit per lagu di CPU. Gitar dan piano belum dipisah, dan stem masih bocor
   - **Detail (AI)**: mesin AI terpisah yang diunduh dari dalam app saat pertama dipilih. Isinya Demucs `htdemucs` + spesialis bass `htdemucs_ft` + gitar/piano dari `htdemucs_6s`, beat_this, dan Basic Pitch (PyTorch, GPU Apple/NVIDIA kalau ada). Lagu hasil mode cepat bisa di-"upgrade" lewat tombol **Detail pakai AI**

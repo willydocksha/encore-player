@@ -442,6 +442,7 @@ dialog[open] { animation: pop .18s ease; }
 .sheet-inner > p { margin: 0; color: var(--ink-2); }
 .sheet-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 /* 3-way confirm (save/discard/cancel): stack full-width, primary action on top */
+.sheet-foot .sheet-file { margin-right: auto; }
 #plSwitch .sheet-foot { flex-direction: column-reverse; align-items: stretch; }
 #plSwitch .sheet-foot .btn { width: 100%; justify-content: center; }
 textarea {

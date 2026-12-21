@@ -201,13 +201,18 @@ export async function submitLink(url, title) {
   }
 }
 
-async function uploadFile(file) {
-  if (!/^(audio|video)\//.test(file.type) && !/\.(mp3|wav|flac|m4a|ogg|oga|aac|opus|webm|mp4)$/i.test(file.name)) {
+// title: the name the song has in the playlist, carried over like submitLink does
+export async function uploadFile(file, title) {
+  if (!server.bass) {
+    toast("Breakdown jalan di Encore App, gratis untuk Mac, Windows, dan Linux.", { action: "Download", onAction: () => router.go("#/breakdown") });
+    return;
+  }
+  if (!/^(audio|video)\//.test(file.type) && !/\.(mp3|wav|flac|m4a|ogg|oga|aac|opus|webm|mp4|m4v|mov|mkv|avi)$/i.test(file.name)) {
     toast("Itu bukan file audio", { error: true });
     return;
   }
   // ask the mode for this song only
-  const mode = await pickMode(file.name);
+  const mode = await pickMode(title || file.name);
   if (!mode) return;
   const fd = new FormData();
   fd.append("kind", "file");
@@ -216,7 +221,8 @@ async function uploadFile(file) {
   fd.append("parts", getParts());
   try {
     const job = await api("/api/jobs", { method: "POST", body: fd });
-    toast(`Masuk antrian: ${file.name}${job.status === "pending" ? ". Klik Mulai untuk memproses" : ""}`);
+    if (title && job.id) setSongName(job.id, title);
+    toast(`Masuk antrian: ${title || file.name}${job.status === "pending" ? ". Klik Mulai untuk memproses" : ""}`, { action: "Lihat", onAction: () => router.go("#/breakdown") });
     poll();
   } catch (ex) {
     toast(ex.message, { error: true });

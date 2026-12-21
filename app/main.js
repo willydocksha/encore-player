@@ -1,8 +1,8 @@
 // boot: routes, cross-section wiring, shortcuts, service worker
 
 import { $, router, server, store, onlineSite } from "./core.js";
-import { initPlaylist, onSendToBass, importShared } from "./playlist.js";
-import { initBass, enterBassHome, enterSong, leaveSong, submitLink } from "./bass.js";
+import { initPlaylist, onSendToBass, onSendFileToBass, importShared } from "./playlist.js";
+import { initBass, enterBassHome, enterSong, leaveSong, submitLink, uploadFile } from "./bass.js";
 import { startTour, maybeStartTour } from "./tour.js";
 import { initEar, enterEar } from "./ear.js";
 import { initTuner, enterTuner } from "./tuner.js";
@@ -26,6 +26,7 @@ router.add(/^#\/(?:bass|ngulik)\/?$/, "bass", () => router.go("#/breakdown"));
 router.add(/^#\/(?:ngulik|bass\/song|song)\/(\w+)$/, "song", (id) => router.go(`#/breakdown/${id}`));
 
 onSendToBass((url, title) => submitLink(url, title));
+onSendFileToBass((file, title) => uploadFile(file, title));
 $("#shortcutsBtn").onclick = () => $("#shortcuts").showModal();
 $("#tourBtn").onclick = () => startTour();
 

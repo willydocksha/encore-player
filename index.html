@@ -277,11 +277,13 @@
           <ol class="queue" id="queue"></ol>
           <div class="empty" id="qEmpty">
             <div class="empty-art"><svg><use href="#i-music"/></svg></div>
-            <p><b>Playlist masih kosong</b><br>Klik <b>Tambah lagu</b> di atas, lalu tempel link YouTube/Google Drive atau satu chat daftar lagu dari WhatsApp.</p>
+            <p><b>Playlist masih kosong</b><br>Klik <b>Tambah lagu</b> di atas, lalu tempel link YouTube/Google Drive atau satu chat daftar lagu dari WhatsApp. File audio juga bisa ditarik ke sini.</p>
           </div>
         </aside>
       </div>
     </section>
+
+    <div class="dropzone" id="plDropzone" hidden><div><svg><use href="#i-upload"/></svg><p>Lepas untuk menambahkan ke playlist</p></div></div>
 
     <!-- ============================================================ BASS HOME -->
     <section class="view" id="view-bass" data-view="bass" hidden>
@@ -346,7 +348,7 @@
           </div>
           <label class="btn" title="Upload file audio dari komputer">
             <svg><use href="#i-upload"/></svg><span>File</span>
-            <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.wav,.flac,.m4a,.ogg,.aac" hidden>
+            <input type="file" id="fileInput" accept="audio/*,video/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.mp4,.mov,.webm,.mkv,.avi" hidden>
           </label>
           <button class="btn primary" type="submit" id="submitBtn"><svg><use href="#i-plus"/></svg><span>Analisis</span></button>
         </form>
@@ -727,6 +729,10 @@ Chorus saja
 https://youtu.be/…"></textarea>
     <div class="preview" id="preview"></div>
     <footer class="sheet-foot">
+      <label class="btn sheet-file" title="Tambah file audio dari komputer atau HP ini">
+        <svg><use href="#i-upload"/></svg><span>File dari perangkat</span>
+        <input type="file" id="plFileInput" accept="audio/*,video/*,.mp3,.wav,.flac,.m4a,.ogg,.aac,.mp4,.mov,.webm,.mkv,.avi" multiple hidden>
+      </label>
       <button class="btn" type="button" id="replace">Ganti playlist</button>
       <button class="btn primary" type="button" id="add"><svg><use href="#i-plus"/></svg>Tambah</button>
     </footer>
