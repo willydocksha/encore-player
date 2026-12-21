@@ -42,7 +42,7 @@ const tours = {
     {
       target: ".queue-card",
       title: "Antrian lagu",
-      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk ganti nama lagu, buka link asli, ganti link, breakdown, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
+      text: "Klik lagu untuk memutarnya. Tahan ⋮⋮ lalu geser untuk ubah urutan. Tombol ⋯ untuk ganti nama lagu, buka link asli, ganti link atau pilih file lagi, breakdown, atau hapus lagu. Huruf A, B, C di bawah judul adalah penanda lagu: klik untuk langsung putar dari situ. Ikon QR menyalin playlist ke HP.",
     },
     {
       target: "#player .transport, #player .transport-sub",

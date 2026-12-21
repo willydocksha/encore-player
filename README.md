@@ -70,7 +70,7 @@ tampilan Breakdown (app/bass.js): not, tab, chord, mixer stem
 ## Playlist
 
 - Playlist dari daftar link (YouTube & Google Drive bisa dicampur), auto next
-- **File dari perangkat**: pilih (bisa banyak sekaligus) di jendela Tambah lagu, atau tarik file ke halaman Playlist. Audio (MP3, M4A, WAV, FLAC, OGG) dan video (MP4, MOV, WebM; yang diputar suaranya). Format yang tidak bisa diputar browser (sering MKV/AVI) ditolak dengan pesan. Filenya disimpan di browser itu (bukan diupload ke mana-mana) dan dibagi ke Encore App kalau tersambung; di perangkat lain lagu ini tampil "file tidak ada di perangkat ini". Tombol Breakdown mengupload salinannya ke Encore App
+- **File dari perangkat**: pilih (bisa banyak sekaligus) di jendela Tambah lagu, atau tarik file ke halaman Playlist. Audio (MP3, M4A, WAV, FLAC, OGG) dan video (MP4, MOV, WebM; yang diputar suaranya). Format yang tidak bisa diputar browser (sering MKV/AVI) ditolak dengan pesan. Filenya disimpan di browser itu (bukan diupload ke mana-mana) dan dibagi ke Encore App kalau tersambung; di perangkat lain lagu ini tampil "file tidak ada di perangkat ini": klik tulisan itu atau menu ⋯ → **Pilih file lagi** untuk memilih filenya lagi tanpa mengubah urutan, catatan, dan penanda lagu. Kalau penyimpanan browser penuh, file ditolak dengan pesan itu. Tombol Breakdown mengupload salinannya ke Encore App
 - Bisa langsung tempel chat daftar lagu (mis. dari WhatsApp). Judul `1) Nama Lagu`, catatan seperti *Chorus saja*, dan nama ibadah ikut terbaca, dengan preview sebelum ditambahkan
 - Geser lagu untuk mengubah urutan
 - Prev / Play / Pause / Stop / Next, lompat ±5s dan ±10s

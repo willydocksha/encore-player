@@ -168,23 +168,37 @@ function playable(blob) {
     a.src = u;
   });
 }
+const fileStem = (name) => name.replace(/\.[^.]+$/, "");
+// keep a copy of the file on this device under a new id: the id, "unplayable" or "full"
+async function storeFile(f) {
+  if (!(await playable(f))) return "unplayable";
+  const id = "file-" + newId();
+  const type = f.type || "application/octet-stream";
+  try {
+    await (await caches.open(AUDIO_CACHE)).put(driveKey(id), new Response(f, { headers: { "Content-Type": type, "Content-Length": String(f.size) } }));
+  } catch { return "full"; } // quota exceeded (or storage blocked): either way it can't be kept
+  cached.add(id);
+  return id;
+}
+// one toast per kind of failure
+function fileFails(unplayable, full) {
+  const what = (names) => (names.length === 1 ? `“${names[0]}”` : `${names.length} file`);
+  if (unplayable.length) toast(`${what(unplayable)} tidak bisa diputar di browser ini. Pakai MP3, M4A, WAV, MP4, atau WebM.`, { error: true, ms: 8000 });
+  if (full.length) toast(`Penyimpanan browser penuh, ${what(full)} tidak bisa disimpan. Hapus lagu dari file yang tidak dipakai lagi, lalu coba lagi.`, { error: true, ms: 10000 });
+}
 async function addFiles(files) {
   files = [...files];
   const picked = files.filter(isMediaFile);
   if (!picked.length) { toast("Itu bukan file audio atau video", { error: true }); return; }
   if (!hasCache) { toast("Browser ini tidak bisa menyimpan file lagu", { error: true }); return; }
-  const added = [], bad = [];
+  const added = [], unplayable = [], full = [];
   for (const f of picked) {
-    if (!(await playable(f))) { bad.push(f.name); continue; }
-    const id = "file-" + newId();
-    const type = f.type || "application/octet-stream";
-    try {
-      await (await caches.open(AUDIO_CACHE)).put(driveKey(id), new Response(f, { headers: { "Content-Type": type, "Content-Length": String(f.size) } }));
-    } catch { bad.push(f.name); continue; }
-    cached.add(id);
-    added.push({ url: "", type: "file", id, file: f.name, title: f.name.replace(/\.[^.]+$/, ""), note: null });
+    const id = await storeFile(f);
+    if (id === "unplayable") unplayable.push(f.name);
+    else if (id === "full") full.push(f.name);
+    else added.push({ url: "", type: "file", id, file: f.name, title: fileStem(f.name), note: null });
   }
-  if (bad.length) toast(`${bad.length === 1 ? `“${bad[0]}”` : `${bad.length} file`} tidak bisa diputar di browser ini. Pakai MP3, M4A, WAV, MP4, atau WebM.`, { error: true, ms: 8000 });
+  fileFails(unplayable, full);
   if (!added.length) return;
   const wasEmpty = !list.length;
   list.push(...added);
@@ -194,6 +208,30 @@ async function addFiles(files) {
   if (wasEmpty) playIndex(0, false);
   // give the app a copy, so the other page (online / app) can play it too
   shareCached();
+}
+// pick the file again for a song (missing on this device, or swap it): keeps its spot, note and markers
+function repickFile(i) {
+  const it = list[i];
+  if (!it || !hasCache) return;
+  const inp = el("input");
+  inp.type = "file"; inp.accept = $("#plFileInput").accept;
+  inp.onchange = async () => {
+    const f = inp.files[0];
+    if (!f || list[i] !== it) return;
+    if (!isMediaFile(f)) { toast("Itu bukan file audio atau video", { error: true }); return; }
+    const id = await storeFile(f);
+    if (id === "unplayable" || id === "full") { fileFails(id === "unplayable" ? [f.name] : [], id === "full" ? [f.name] : []); return; }
+    if (list[i] !== it) return;
+    // the user's own name stays; a name that came from the old file follows the new one
+    if (!it.title || it.title === fileStem(it.file || "")) it.title = fileStem(f.name);
+    it.id = id; it.file = f.name; it.bad = false;
+    if (i === idx) playIndex(i, isPlaying());
+    save(); renderQueue();
+    toast(`File lagu #${i + 1} diganti`);
+    // the old copy goes (here and in the app), the app gets the new one
+    pruneCache(true); shareCached();
+  };
+  inp.click();
 }
 $("#plFileInput").addEventListener("change", (e) => {
   if (e.target.files.length) addFiles(e.target.files);
@@ -689,7 +727,13 @@ function renderQueue() {
     const sub = el("span", "q-sub");
     sub.append(el("span", null, srcName(it)));
     // a local file added on another device (or browser) has no audio here
-    if (it.type === "file" && !cached.has(it.id) && !onApp.has(it.id)) sub.append(el("span", "q-note", "file tidak ada di perangkat ini"));
+    if (it.type === "file" && !cached.has(it.id) && !onApp.has(it.id)) {
+      // click to pick the file again right away
+      const miss = el("button", "link-btn q-note", "file tidak ada di perangkat ini · pilih lagi");
+      miss.type = "button";
+      miss.onclick = (e) => { e.stopPropagation(); repickFile(i); };
+      sub.append(miss);
+    }
     if (it.type === "drive" && hasCache) { const d = el("span", "q-dl"); d.dataset.dl = it.id; paintDl(d, it.id); sub.append(d); }
     if (it.note) sub.append(el("span", "q-note", it.note));
     body.append(sub);
@@ -718,6 +762,7 @@ function renderQueue() {
         it.url && { label: it.type === "yt" ? "Buka di YouTube" : "Buka di Google Drive", icon: "link", href: it.url },
         { label: "Ganti nama", icon: "edit", onClick: () => renameItem(i) },
         it.url && { label: "Ganti link", icon: "refresh", onClick: () => relink(i) },
+        it.type === "file" && { label: "Pilih file lagi", icon: "refresh", onClick: () => repickFile(i) },
         i > 0 && { label: "Pindah ke atas", icon: "up", onClick: () => moveItem(i, i - 1) },
         i < list.length - 1 && { label: "Pindah ke bawah", icon: "down", onClick: () => moveItem(i, i + 1) },
         canBreakdown(it) && { label: "Breakdown lagu ini", icon: "bass", onClick: () => sendToBass(it) },
@@ -938,7 +983,7 @@ export function playIndex(i, autoplay = true, at = null) {
     // the encore app has it: copy it over first (local, quick) instead of streaming from drive
     else if (onApp.has(it.id)) cacheDrive(it.id).then(async (ok) => { const u = ok ? await cachedURL(it.id) : null; if (u) blobURLs.set(it.id, u); setSrc(u || net, !!u); });
     // a local file that isn't on this device: nothing to stream
-    else if (it.type === "file") { audio.pause(); audio.removeAttribute("src"); markBad("File ini ditambahkan di perangkat lain, audionya tidak ada di sini. Tambahkan lagi filenya di perangkat ini."); }
+    else if (it.type === "file") { audio.pause(); audio.removeAttribute("src"); markBad("Audio file ini tidak ada di perangkat ini (ditambahkan di perangkat lain, atau data browser terhapus). Pilih lagi filenya lewat menu ⋯ → Pilih file lagi."); }
     else setSrc(net, false);
   }
   // one failing step must not leave the queue out of sync with the player
