@@ -1851,6 +1851,59 @@ const player = (() => {
     return bars;
   }
 
+  // part a bar belongs to: the one playing a little after its start (parts sit on the downbeats, give or take)
+  const partOfBar = (bar) => partAt(bar.s + Math.min(0.5, (bar.e - bar.s) / 2));
+
+  // most common beat count of these bars; one-beat bars are stray downbeats, not a time signature
+  function meterOf(bars) {
+    const n = {};
+    const full = bars.filter((b) => b.slots.length > 1);
+    if (!full.length) return 4;
+    for (const b of full) n[b.slots.length] = (n[b.slots.length] || 0) + 1;
+    return Number(Object.keys(n).sort((a, b) => n[b] - n[a])[0]);
+  }
+
+  // put back together bars a stray downbeat cut in two (3 + 1 beats in a 4/4 song)
+  function joinSplitBars(bars) {
+    const meter = meterOf(bars), out = [];
+    for (const b of bars) {
+      const p = out.at(-1);
+      const cut = p && (p.slots.length === 1 || b.slots.length === 1) && p.slots.length + b.slots.length === meter;
+      if (cut && partOfBar(p) === partOfBar(b)) out[out.length - 1] = { s: p.s, e: b.e, slots: [...p.slots, ...b.slots] };
+      else out.push(b);
+    }
+    return out;
+  }
+
+  // quarter rest, for beats without a chord
+  const REST = '<svg viewBox="0 0 10 24" role="img" aria-label="Istirahat"><path d="M2.5 0 8.5 7.5C5.5 10.5 6 13 9.5 17 5.5 15.5 3.5 18 6.5 23.5 0 20 .5 14 5.5 14.5L1 9C4 6.5 4 3.5 2.5 0Z" fill="currentColor"/></svg>';
+
+  // flat and sharp drawn here, the chord font has neither
+  const ACC = {
+    b: '<svg viewBox="0 0 8 18" aria-label="♭"><path d="M1.2 .5V16.5C5 14 7 11.8 6.8 9.5 6.6 7.3 3.6 7.2 1.2 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    "#": '<svg viewBox="0 0 9 18" aria-label="♯"><path d="M3 2.500V16.500M6.2 1.500V15.500M.8 7.5 8.3 5.500M.8 12.5 8.3 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  };
+
+  // chord name like a lead sheet: big root, real flat/sharp signs, small quality, raised 7
+  function chordParts(label) {
+    const m = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/.exec(label);
+    if (!m) return [label];
+    const note = (n, acc) => {
+      if (!acc) return [n];
+      const sign = el("span", "acc");
+      sign.innerHTML = ACC[acc];
+      return [n, sign];
+    };
+    const out = note(m[1], m[2]);
+    // the number stays on the line after sus and add
+    const q = /^(m|maj|dim)?(\d+)$/.exec(m[3]);
+    const word = q ? q[1] : m[3];
+    if (word) out.push(el("span", "qual", word));
+    if (q) out.push(el("sup", "", q[2]));
+    if (m[4]) out.push("/", ...note(m[4], m[5]));
+    return out;
+  }
+
   function buildSheet() {
     if (!song) return;
     const [root, minor] = sheetKey();
@@ -1875,42 +1928,60 @@ const player = (() => {
     $$("#sheetMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === sheetMode));
     $("#chartEdit").hidden = sheetMode !== "numbers";
     if (sheetMode === "numbers") { buildChart(); return; }
-    // bars, 4 per row; a chord is written where it changes
-    const bars = sheetBars();
+    // parts of the song, 4 bars per row; a chord where it changes, a dot on every beat it holds
+    const bars = joinSplitBars(sheetBars());
     const body = $("#sheetBody");
     body.style.setProperty("--sheet-scale", sheetFont);
     const head = el("div", "sheet-print-head");
     head.append(el("h2", "", song.title || ""), el("p", "", `Kunci ${names[root]}${minor ? "m" : ""} · ${Math.round(song.bpm)} BPM`));
-    const grid = el("div", "sheet-grid");
-    let prev = "N";
+    const list = el("div", "sheet-parts");
     const cells = [], marks = [];
+    let sec = null, grid = null, meter = 0, count = 0;
     bars.forEach((bar, bi) => {
+      // a new part starts its own block: name with the time signature, and its order in the song
+      const pi = partOfBar(bar);
+      if (pi !== sec) {
+        sec = pi;
+        meter = meterOf(bars.filter((b) => partOfBar(b) === pi));
+        const p = parts()[pi];
+        const block = el("section", `sheet-part sec-${p?.kind || "inst"}`);
+        const top = el("div", "sheet-part-head");
+        top.append(el("span", "sheet-part-name", p ? `${p.label} (${meter}/4)` : `${meter}/4`));
+        if (p) top.append(el("span", "sheet-part-no", String(++count).padStart(2, "0")));
+        grid = el("div", "sheet-grid");
+        block.append(top, grid);
+        list.append(block);
+      }
       const cell = el("div", "bar");
       cell.dataset.i = bi;
       cell.onclick = () => seek(bar.s);
-      // one column per beat; a chord name spans the beats until the next change
-      cell.style.gridTemplateColumns = `repeat(${bar.slots.length}, minmax(0, 1fr))`;
-      const toks = [];
-      bar.slots.forEach((slot, si) => {
-        const changed = slot.label !== prev;
+      // a bar with another beat count says so (not the pickup or the ending)
+      if (bar.slots.length !== meter && bi > 0 && bi < bars.length - 1) cell.append(el("span", "bar-meter", `${bar.slots.length}/4`));
+      // one column per beat, wider where a chord name needs it
+      const beats = el("div", "bar-beats");
+      beats.style.gridTemplateColumns = `repeat(${bar.slots.length}, minmax(max-content, 1fr))`;
+      let prev = null, width = 0;
+      for (const slot of bar.slots) {
+        const rest = slot.label === "N", held = !rest && slot.label === prev;
         prev = slot.label;
-        if (!changed && si > 0) { if (toks.length) toks.at(-1).span++; return; }
-        const tok = el("span", "tok");
-        tok.textContent = slot.label === "N" ? (changed ? "N.C." : "") : shiftChord(slot.label, namesAt(slot.t));
-        tok.title = tok.textContent;
-        if (!changed) tok.classList.add("held");
-        if (slot.label !== "N") tok.style.color = chordColor(slot.label, 1);
+        const text = rest ? "" : held ? "." : shiftChord(slot.label, namesAt(slot.t));
+        const tok = el("span", rest ? "tok rest" : held ? "tok dot" : "tok");
+        if (rest) tok.innerHTML = REST;
+        else if (held) tok.textContent = text;
+        else { tok.append(...chordParts(text)); tok.title = text; }
         tok.onclick = (e) => { e.stopPropagation(); seek(slot.t); };
-        toks.push({ tok, si, span: 1 });
-        marks.push({ t: slot.t, tok });
-      });
-      for (const x of toks) x.tok.style.gridColumn = `${x.si + 1} / span ${x.span}`;
-      cell.append(...toks.map((x) => x.tok));
+        if (!held) marks.push({ t: slot.t, tok });
+        width += Math.max(1, text.length * 0.62 + 0.5);
+        beats.append(tok);
+      }
+      // a crowded bar gets smaller text instead of spilling into the next one
+      beats.style.setProperty("--w", width.toFixed(2));
+      cell.append(beats);
       cells.push(cell);
       grid.append(cell);
     });
-    if (!bars.length) grid.append(el("p", "sheet-empty", "Belum ada chord yang terdeteksi."));
-    body.replaceChildren(head, grid);
+    if (!bars.length) list.append(el("p", "sheet-empty", "Belum ada chord yang terdeteksi."));
+    body.replaceChildren(head, list);
     sheet = { bars, cells, marks, names, cur: -1, curTok: null };
   }
 
@@ -1934,8 +2005,7 @@ const player = (() => {
       const names = namesFor(root, minor), d = minor ? (root + 3) % 12 : root;
       return `Do = ${names[d]}` + (minor ? ` (${names[root]}m)` : "");
     };
-    // a bar belongs to the part playing a little after its start (parts sit on the downbeats, give or take)
-    const sectionAt = (bar) => parts()[partAt(bar.s + Math.min(0.5, (bar.e - bar.s) / 2))]?.label || "";
+    const sectionAt = (bar) => parts()[partOfBar(bar)]?.label || "";
     return generateChart(sheetBars(), { title: song.title, keyText, sectionAt, doAt: (t) => doOf(keyAt(song, t)) });
   }
 
