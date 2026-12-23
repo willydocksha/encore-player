@@ -41,7 +41,7 @@ export function generateChart(bars, o) {
   let key = o.keyText(first);
   const lines = [`${o.title || "Tanpa judul"}    ${key}`];
   const times = [];
-  let row = [], label = "", sec = null, prev = "N";
+  let row = [], label = "", sec = null;
   // write the row being built
   const flush = () => {
     if (row.length) lines.push(`${label.padEnd(14)}| ${row.join(" | ")} |`);
@@ -60,14 +60,15 @@ export function generateChart(bars, o) {
       sec = s;
     }
     if (row.length === 4) flush();
-    // the number where the chord changes, a dot on every beat it holds
+    // the number at the start of a bar and where the chord changes, a dot on every beat it holds
     const doPc = o.doAt(bar.s);
+    let prev = null;
     row.push(bar.slots.map((x) => {
       const changed = x.label !== prev;
       prev = x.label;
       return changed ? numberOf(x.label, doPc) : ".";
     }).join(" "));
-    times.push({ s: bar.s, e: bar.e });
+    times.push({ s: bar.s, e: bar.e, beats: bar.slots.map((x) => x.t) });
   }
   flush();
   return { text: lines.join("\n"), times };

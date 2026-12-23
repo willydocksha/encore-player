@@ -1878,10 +1878,13 @@ const player = (() => {
     "#": '<svg viewBox="0 0 9 18" aria-label="♯"><path d="M3 2.500V16.500M6.2 1.500V15.500M.8 7.5 8.3 5.500M.8 12.5 8.3 10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   };
 
-  // chord name like a lead sheet: big root, real flat/sharp signs, small quality, raised 7
+  // what may follow a number; anything else typed in the angka chart is shown as it is
+  const NUM_QUAL = /^((m|maj|Maj|dim|aug)?(6|7|9|11|13)?|(sus|add)\d)$/;
+
+  // chord name or number like a lead sheet: big root, real flat/sharp signs, small quality, raised 7
   function chordParts(label) {
-    const m = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/.exec(label);
-    if (!m) return [label];
+    const m = /^([A-G1-7])([#b]?)(.*?)(?:\/([A-G1-7])([#b]?))?$/.exec(label);
+    if (!m || (/\d/.test(m[1]) && !NUM_QUAL.test(m[3]))) return [label];
     const note = (n, acc) => {
       if (!acc) return [n];
       const sign = el("span", "acc");
@@ -1890,12 +1893,38 @@ const player = (() => {
     };
     const out = note(m[1], m[2]);
     // the number stays on the line after sus and add
-    const q = /^(m|maj|dim)?(\d+)$/.exec(m[3]);
+    const q = /^(m|maj|Maj|dim|aug)?(\d+)$/.exec(m[3]);
     const word = q ? q[1] : m[3];
     if (word) out.push(el("span", "qual", word));
     if (q) out.push(el("sup", "", q[2]));
     if (m[4]) out.push("/", ...note(m[4], m[5]));
     return out;
+  }
+
+  // the beats of one bar: [{text, held, rest}], one column each, wider where a name needs it
+  function beatRow(items) {
+    const beats = el("div", "bar-beats");
+    beats.style.gridTemplateColumns = `repeat(${items.length || 1}, minmax(max-content, 1fr))`;
+    let width = 0;
+    for (const it of items) {
+      const tok = el("span", it.rest ? "tok rest" : it.held ? "tok dot" : "tok");
+      if (it.rest) tok.innerHTML = REST;
+      else if (it.held) tok.textContent = ".";
+      else { tok.append(...chordParts(it.text)); tok.title = it.text; }
+      width += Math.max(1, (it.rest || it.held ? 0 : it.text.length) * 0.62 + 0.5);
+      beats.append(tok);
+    }
+    // a crowded bar gets smaller text instead of spilling into the next one
+    beats.style.setProperty("--w", Math.max(1, width).toFixed(2));
+    return beats;
+  }
+
+  // heading of a part: name with the time signature, and its order in the song
+  function partHead(label, meter, no) {
+    const top = el("div", "sheet-part-head");
+    top.append(el("span", "sheet-part-name", label ? `${label} (${meter}/4)` : `${meter}/4`));
+    if (label) top.append(el("span", "sheet-part-no", String(no).padStart(2, "0")));
+    return top;
   }
 
   function buildSheet() {
@@ -1932,18 +1961,15 @@ const player = (() => {
     const cells = [], marks = [];
     let sec = null, grid = null, meter = 0, count = 0;
     bars.forEach((bar, bi) => {
-      // a new part starts its own block: name with the time signature, and its order in the song
+      // a new part starts its own block
       const pi = partOfBar(bar);
       if (pi !== sec) {
         sec = pi;
         meter = meterOf(bars.filter((b) => partOfBar(b) === pi));
         const p = parts()[pi];
         const block = el("section", `sheet-part sec-${p?.kind || "inst"}`);
-        const top = el("div", "sheet-part-head");
-        top.append(el("span", "sheet-part-name", p ? `${p.label} (${meter}/4)` : `${meter}/4`));
-        if (p) top.append(el("span", "sheet-part-no", String(++count).padStart(2, "0")));
         grid = el("div", "sheet-grid");
-        block.append(top, grid);
+        block.append(partHead(p?.label, meter, p ? ++count : 0), grid);
         list.append(block);
       }
       const cell = el("div", "bar");
@@ -1951,25 +1977,18 @@ const player = (() => {
       cell.onclick = () => seek(bar.s);
       // a bar with another beat count says so (not the pickup or the ending)
       if (bar.slots.length !== meter && bi > 0 && bi < bars.length - 1) cell.append(el("span", "bar-meter", `${bar.slots.length}/4`));
-      // one column per beat, wider where a chord name needs it
-      const beats = el("div", "bar-beats");
-      beats.style.gridTemplateColumns = `repeat(${bar.slots.length}, minmax(max-content, 1fr))`;
-      let prev = null, width = 0;
-      for (const slot of bar.slots) {
+      let prev = null;
+      const items = bar.slots.map((slot) => {
         const rest = slot.label === "N", held = !rest && slot.label === prev;
         prev = slot.label;
-        const text = rest ? "" : held ? "." : shiftChord(slot.label, namesAt(slot.t));
-        const tok = el("span", rest ? "tok rest" : held ? "tok dot" : "tok");
-        if (rest) tok.innerHTML = REST;
-        else if (held) tok.textContent = text;
-        else { tok.append(...chordParts(text)); tok.title = text; }
+        return { rest, held, text: rest ? "" : shiftChord(slot.label, namesAt(slot.t)) };
+      });
+      const beats = beatRow(items);
+      bar.slots.forEach((slot, si) => {
+        const tok = beats.children[si];
         tok.onclick = (e) => { e.stopPropagation(); seek(slot.t); };
-        if (!held) marks.push({ t: slot.t, tok });
-        width += Math.max(1, text.length * 0.62 + 0.5);
-        beats.append(tok);
-      }
-      // a crowded bar gets smaller text instead of spilling into the next one
-      beats.style.setProperty("--w", width.toFixed(2));
+        if (!items[si].held) marks.push({ t: slot.t, tok });
+      });
       cell.append(beats);
       cells.push(cell);
       grid.append(cell);
@@ -1991,7 +2010,7 @@ const player = (() => {
   };
 
   // the generated chart for this song; "Do = ..." follows the transpose, the numbers do not change
-  function chartGen() {
+  function chartGen(bars = joinSplitBars(sheetBars())) {
     const keyText = (t) => {
       const [r, mode] = (keyAt(song, t) || "C major").split(" ");
       const minor = mode === "minor";
@@ -2000,7 +2019,7 @@ const player = (() => {
       return `Do = ${names[d]}` + (minor ? ` (${names[root]}m)` : "");
     };
     const sectionAt = (bar) => parts()[partOfBar(bar)]?.label || "";
-    return generateChart(sheetBars(), { title: song.title, keyText, sectionAt, doAt: (t) => doOf(keyAt(song, t)) });
+    return generateChart(bars, { title: song.title, keyText, sectionAt, doAt: (t) => doOf(keyAt(song, t)) });
   }
 
   function buildChart() {
@@ -2013,35 +2032,78 @@ const player = (() => {
       sheet = null;
       return;
     }
-    const box = el("div", "chart");
-    const cells = [];
-    let run = 0; // rows since the last gap, title or note
-    for (const r of parseChart(savedChart() ?? gen.text)) {
-      if (r.type !== "row") run = 0;
-      if (r.type === "gap") box.append(el("div", "chart-gap"));
-      else if (r.type === "title") box.append(el("h2", "chart-title", r.text));
-      else if (r.type === "note") box.append(el("p", "chart-note", r.text));
-      else {
-        // an empty row after every 4 rows (2 on phones, where a row takes two lines)
-        const row = el("div", "chart-row" + (run && run % 2 === 0 ? " after2" : "") + (run && run % 4 === 0 ? " after4" : ""));
-        run++;
-        const bars = el("div", "chart-bars");
-        for (const b of r.bars) {
-          // dots are held beats, the rest is what is played
-          const cell = el("div", "chart-bar");
-          for (const tok of b.split(/\s+/).filter(Boolean)) cell.append(el("span", /^\.+$/.test(tok) ? "dot" : "num", tok));
-          bars.append(cell);
-          cells.push(cell);
-        }
-        row.append(el("span", "chart-label", r.label), bars);
-        box.append(row);
+    const saved = savedChart();
+    const rows = parseChart(saved ?? gen.text);
+    const total = rows.reduce((n, r) => n + (r.bars?.length || 0), 0);
+    // bars still line up with the song when an edit kept the bar count: click to jump, highlight while playing.
+    // charts edited before split bars were joined still count the pieces
+    const times = [gen.times, chartGen(sheetBars()).times].find((x) => x.length === total);
+    const songMeter = meterOf(joinSplitBars(sheetBars()));
+    const box = el("div", "chart"), list = el("div", "sheet-parts");
+    const cells = [], marks = [];
+    let block = null, count = 0, run = 0, gap = false;
+    const open = () => {
+      block = el("section", "sheet-part");
+      list.append(block);
+      run = 0;
+    };
+    rows.forEach((r, ri) => {
+      if (r.type === "gap") { gap = true; return; }
+      if (r.type === "title") { box.append(el("h2", "chart-title", r.text)); return; }
+      if (r.type === "note") {
+        // a note after an empty line belongs to what follows
+        if (!block || gap) open();
+        block.append(el("p", "chart-note", r.text));
+        gap = false;
+        return;
       }
-    }
-    // bars still line up with the song when an edit kept the bar count: click to jump, highlight while playing
-    const timed = cells.length === gen.times.length;
-    if (timed) cells.forEach((c, i) => { c.classList.add("timed"); c.onclick = () => seek(gen.times[i].s); });
+      if (!block || (r.label && run)) open();
+      const texts = r.bars.map((b) => b.split(/\s+/).filter(Boolean));
+      // beat count of the part, from its rows; an edited chart may leave dots out, so it takes the song's
+      if (r.label || !run) {
+        const next = rows.findIndex((x, i) => i > ri && x.type === "row" && x.label);
+        const own = rows.slice(ri, next < 0 ? undefined : next).flatMap((x) => x.bars || []);
+        block.meter = saved == null ? meterOf(own.map((b) => ({ slots: b.split(/\s+/) }))) : songMeter;
+      }
+      if (r.label) {
+        block.classList.add(`sec-${parts().find((p) => p.label === r.label)?.kind || "inst"}`);
+        block.prepend(partHead(r.label, block.meter, ++count));
+      } else if (!parts().length && !cells.length) block.prepend(partHead("", block.meter));
+      // an empty row after every 4 rows (2 on phones, where a row takes two lines), or where the text has one
+      if (gap && run) run = 4;
+      const row = el("div", "sheet-grid chart-row" + (run && run % 2 === 0 ? " after2" : "") + (run && run % 4 === 0 ? " after4" : ""));
+      run = gap && run ? 1 : run + 1;
+      gap = false;
+      for (const toks of texts) {
+        const cell = el("div", "bar"), time = times?.[cells.length];
+        if (saved == null && toks.length !== block.meter && cells.length && cells.length < total - 1) cell.append(el("span", "bar-meter", `${toks.length}/4`));
+        // dots are held beats (or a longer rest), the rest is what is played
+        let rest = false;
+        const items = toks.map((text) => {
+          const held = /^\.+$/.test(text);
+          if (!held) rest = text === "N.C.";
+          return { text, rest, held: held && !rest };
+        });
+        const beats = beatRow(items);
+        if (time) {
+          cell.onclick = () => seek(time.s);
+          // every beat is written: follow the numbers too, else only the bar
+          if (time.beats.length === toks.length) time.beats.forEach((t, i) => {
+            const tok = beats.children[i];
+            tok.onclick = (e) => { e.stopPropagation(); seek(t); };
+            if (!items[i].held) marks.push({ t, tok });
+          });
+          else if (toks.length) marks.push({ t: time.s, tok: beats.children[0] });
+        } else cell.classList.add("untimed");
+        cell.append(beats);
+        cells.push(cell);
+        row.append(cell);
+      }
+      block.append(row);
+    });
+    box.append(list);
     body.replaceChildren(box);
-    sheet = { bars: timed ? gen.times : [], cells: timed ? cells : [], marks: [], names: null, cur: -1, curTok: null };
+    sheet = { bars: times || [], cells: times ? cells : [], marks, names: null, cur: -1, curTok: null };
   }
 
   // edit the chart as text

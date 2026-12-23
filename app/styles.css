@@ -703,35 +703,19 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .tok sup { font-size: .6em; line-height: 0; vertical-align: .55em; }
 .tok.rest svg { width: auto; height: .95em; vertical-align: -.12em; }
 .sheet-empty { color: var(--muted); grid-column: 1 / -1; }
-/* angka chart: part name on the left, bars of numbers on the right, dots for held beats */
-.chart { font-size: calc(1rem * var(--sheet-scale)); display: flex; flex-direction: column; gap: 2px; }
-.chart-title { margin: 0 0 6px; font: 700 1.35em var(--f-display); color: var(--accent); white-space: pre-wrap; }
-.chart-note { margin: 0; font: 600 .95em var(--f-display); color: var(--accent); white-space: pre-wrap; }
-/* between parts: an empty row too, so a part never sits closer than the breaks inside it */
-.chart-gap { height: 2.4em; }
-.chart-title + .chart-gap { height: .7em; }
-.chart-row { display: flex; align-items: stretch; gap: 10px; }
-.chart-row.after4 { margin-top: 2.4em; }
-.chart-label { flex: 0 0 8.5em; padding: 6px 0; color: var(--ink-2); font: 500 .95em var(--f-body); }
-.chart-bars { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; }
-.chart-bar { flex: 1 1 0; min-width: 5.5em; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45em; padding: 6px 8px; border-left: 2px solid var(--line); border-radius: 3px; font: 600 1.05em var(--f-mono); }
-.chart-bars .chart-bar:last-child { border-right: 2px solid var(--line); }
-.chart-bar .dot { color: var(--muted); font-weight: 400; }
-.chart-bar.timed { cursor: pointer; }
-.chart-bar.timed:hover { background: var(--surface-2); }
-.chart-bar.now { background: var(--bass-soft); border-left-color: var(--bass); }
+/* angka chart: same look as the chord sheet, one grid per text row, plus the title and notes from the text */
+.chart-title { margin: 0 0 12px; font: 700 calc(1.35rem * var(--sheet-scale)) var(--f-display); color: var(--accent); white-space: pre-wrap; }
+.chart-note { margin: 0 0 10px; font: 600 calc(.95rem * var(--sheet-scale)) var(--f-display); color: var(--accent); white-space: pre-wrap; }
+.chart-row + .chart-note { margin-top: 10px; }
+.chart-row + .chart-row { margin-top: 16px; }
+.chart-row + .chart-row.after4 { margin-top: calc(2.9em + 16px); }
+.sheet-grid .bar.untimed { cursor: default; }
 .chart-edit-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .chart-help { flex: 1 1 100%; margin: 0; font-size: .8rem; color: var(--muted); }
 .chart-edit { width: 100%; min-height: 60vh; resize: vertical; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: .9rem/1.55 var(--f-mono); tab-size: 4; white-space: pre; }
 @media (max-width: 640px) {
-  /* phones: part name above its bars, two bars per line */
-  .chart-row { flex-direction: column; gap: 0; }
-  .chart-label { flex: none; padding: 6px 0 0; font-weight: 600; }
-  /* read left to right, then down: every pair closes with its own bar line, rows of one part spaced apart */
-  .chart-bar { flex-basis: 40%; }
-  .chart-bars .chart-bar:nth-child(2n) { border-right: 2px solid var(--line); }
-  .chart-row + .chart-row { margin-top: 8px; }
-  .chart-row.after2 { margin-top: 2.4em; }
+  /* phones: two bars per line */
+  .chart-row + .chart-row.after2 { margin-top: calc(2.9em + 16px); }
 }
 @media (max-width: 640px) {
   .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -787,9 +771,8 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   body.print-sheet .sheet-part { border-color: #ccc; }
   body.print-sheet .sheet-part-head { break-after: avoid; }
   body.print-sheet .sheet-part-name { padding: 0; background: none; color: #000; }
-  body.print-sheet .chart, body.print-sheet .chart * { color: #000 !important; background: none !important; }
+  body.print-sheet .chart-note { color: #000; }
   body.print-sheet .chart-title { color: #1565c0 !important; }
-  body.print-sheet .chart-bar { border-color: #999; }
   body.print-sheet .chart-row { break-inside: avoid; }
   body.print-score #scoreSheet, body.print-score #scoreSheet * { visibility: visible; }
   body.print-score #scoreSheet { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; box-shadow: none; overflow: visible; color: #000; }
