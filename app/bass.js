@@ -114,13 +114,13 @@ async function askOpenOrRedo(title) {
   return v === "open" || v === "redo" ? v : null;
 }
 
-// pick mode + parts, then process the saved song again
+// pick mode + parts (starting from what this song has), then process the saved song again
 async function redoJob(j) {
-  const mode = await pickMode(j.title);
+  const mode = await pickMode(j.title, j);
   if (!mode) return false;
   try {
     await api(`/api/jobs/${j.id}/reanalyze?mode=${mode}&parts=${encodeURIComponent(getParts())}`, { method: "POST" });
-    toast(`Breakdown ulang masuk antrian: ${j.title}`, { action: "Lihat", onAction: () => router.go("#/breakdown") });
+    toast(`Analisis ulang masuk antrian: ${j.title}. Hasil lama tetap bisa dibuka sampai selesai.`, { action: "Lihat", onAction: () => router.go("#/breakdown") });
     poll();
     return true;
   } catch (ex) {
@@ -381,15 +381,9 @@ function songMenu(j) {
     { label: "Ganti nama", icon: "edit", onClick: () => renameSong(j) },
     server.analysis && j.result_mode === "classic" && { label: "Analisis detail (AI)", icon: "sparkle", onClick: () => upgradeAi(j) },
     server.ai?.installed && { label: "Hitung bagian lagu (AI)", icon: "sparkle", onClick: () => rebuildSections(j) },
-    server.analysis && { label: "Analisis ulang", icon: "refresh", onClick: () => reanalyze(j) },
+    server.analysis && { label: "Analisis ulang", icon: "refresh", onClick: () => redoJob(j) },
     server.analysis && { label: "Hapus dari Library", icon: "trash", danger: true, onClick: () => removeSong(j) },
   ];
-}
-
-async function reanalyze(j) {
-  if (!(await confirmDialog("Analisis ulang?", `“${j.title}” akan diproses lagi dengan algoritma terbaru. Hasil lama tetap ada sampai yang baru selesai.`, { ok: "Analisis ulang" }))) return;
-  try { await api(`/api/jobs/${j.id}/reanalyze`, { method: "POST" }); toast("Masuk antrian"); } catch (ex) { toast(ex.message, { error: true }); }
-  poll();
 }
 
 // intro / verse / chorus from the ai model, from the saved stems (no new analysis)
@@ -2467,7 +2461,7 @@ export async function enterSong(id) {
       chips.push(a);
     }
     $("#songChips").replaceChildren(...chips);
-    const job = { id, title: data.title, url: data.url, source_type: data.source_type };
+    const job = { id, title: data.title, url: data.url, source_type: data.source_type, result_mode: data.result_mode, parts: data.parts };
     const acts = [];
     if (data.url) {
       const b = el("button", "btn sm");
@@ -2488,7 +2482,7 @@ export async function enterSong(id) {
     };
     const more = el("button", "icon-btn");
     more.type = "button"; more.title = "Lainnya"; more.append(icon("more"));
-    more.onclick = (e) => { e.stopPropagation(); showMenu(more, songMenu(job).filter((x) => x && !/MIDI|Playlist|Buka di/.test(x.label))); };
+    more.onclick = (e) => { e.stopPropagation(); showMenu(more, songMenu(job).filter((x) => x && !/MIDI|Playlist|Buka di|Analisis detail/.test(x.label))); };
     const exp = el("button", "btn sm");
     exp.type = "button"; exp.title = "Pilih satu atau beberapa versi (minus one, instrumen saja), tiap versi jadi MP3"; exp.append(icon("download"), "Export audio");
     exp.onclick = (e) => { e.stopPropagation(); player.openExport(); };

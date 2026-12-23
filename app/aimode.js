@@ -15,8 +15,9 @@ export const getParts = () => chosen;
 // short labels for chips
 export const MODE_LABEL = { classic: "Cepat", ai: "Detail (AI)" };
 
-// ask which mode to use for one song; resolves "classic" | "ai", or null when closed
-export async function pickMode(title) {
+// ask which mode to use for one song; resolves "classic" | "ai", or null when closed.
+// job: a song analyzed before, its own mode and parts are preselected instead of the last choice
+export async function pickMode(title, job) {
   const d = $("#modeDialog");
   $("#modeSong").textContent = title || "";
   $("#modeSong").hidden = !title;
@@ -25,12 +26,12 @@ export async function pickMode(title) {
     : server.ai?.update
       ? "6 instrumen terpisah, not lebih akurat. Mesin AI versi baru tersedia, perlu download ulang."
       : "6 instrumen terpisah, not lebih akurat. Perlu download mesin AI sekali dulu.";
-  // last choice gets the primary look and keyboard focus
-  const last = getMode();
+  // last choice (or the song's own) gets the primary look and keyboard focus
+  const last = job?.result_mode ? (job.result_mode === "ai" && server.ai?.installed ? "ai" : "classic") : getMode();
   d.querySelectorAll(".mode-opt").forEach((b) => b.classList.toggle("last", b.value === last));
   // part checkboxes: restore the last choice; the mode buttons need at least one
   const boxes = [...d.querySelectorAll("#modeParts input")];
-  const saved = savedParts();
+  const saved = job?.parts?.length ? job.parts : savedParts();
   boxes.forEach((b) => { b.checked = saved.includes(b.value); });
   const sync = () => d.querySelectorAll(".mode-opt").forEach((b) => { b.disabled = !boxes.some((x) => x.checked); });
   boxes.forEach((b) => { b.onchange = sync; });
