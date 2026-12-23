@@ -151,7 +151,7 @@ const tours = {
     {
       target: ".part-switch",
       title: "Pilih instrumen",
-      text: "Lihat bass, vokal, piano, gitar, atau drum satu per satu. Multitrack menumpuk semuanya, Chord menampilkan lembar chord per bar, dan Not untuk not balok, not angka, atau huruf.",
+      text: "Lihat bass, vokal, piano, gitar, atau drum satu per satu. Multitrack menumpuk semuanya, Chord menampilkan lembar chord per bar, dan Not untuk not balok, not angka, atau huruf dari vokal, bass, serta melodi piano dan string.",
     },
     {
       target: ".sub-switch",

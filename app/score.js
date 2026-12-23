@@ -1,4 +1,4 @@
-// score view: a transcribed melody (vocals or bass) as not balok, not angka, or letter names.
+// score view: a transcribed melody (vocals, bass, or the lead line of piano and strings) as not balok, not angka, or letter names.
 // notes are snapped to a 1/16 grid relative to the detected beats, so live tempo drift keeps bars intact.
 
 const SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -95,13 +95,99 @@ function pieces(pos, len, rest, barUnits) {
   }
   return out;
 }
+
+// one melody line out of chords (piano, strings): the best path through the sounding notes.
+// loud and high notes win, jumping around costs, so it stays on the line instead of the chord under it
+const LINE_STEP = 0.05;
+export function melodyLine(notes) {
+  const ns = [...notes].filter((n) => n.d >= 0.07).sort((a, b) => a.t - b.t);
+  if (!ns.length) return [];
+  const frames = Math.ceil(Math.max(...ns.map((n) => n.t + n.d)) / LINE_STEP) + 1;
+  const at = Array.from({ length: frames }, () => []);
+  ns.forEach((n, i) => {
+    const a = Math.round(n.t / LINE_STEP), b = Math.max(a + 1, Math.round((n.t + n.d) / LINE_STEP));
+    for (let f = a; f < b && f < frames; f++) at[f].push(i);
+  });
+  // best score of ending on each sounding note, frame by frame; silence keeps the paths of the last sound
+  const back = [];
+  let prev = null;
+  for (let f = 0; f < frames; f++) {
+    const act = at[f];
+    if (!act.length) { back.push(null); continue; }
+    const ms = act.map((i) => ns[i].midi), lo = Math.min(...ms), hi = Math.max(...ms);
+    const cur = new Map(), from = new Map();
+    for (const i of act) {
+      const n = ns[i];
+      const own = (n.v ?? 1) + (hi > lo ? 0.8 * (n.midi - lo) / (hi - lo) : 0.8) - (n.midi < 55 ? 0.5 : 0);
+      let best = 0, src = -1;
+      if (prev) {
+        best = -Infinity;
+        for (const [j, sc] of prev) {
+          const cost = j === i ? 0 : 0.4 + 0.18 * Math.min(24, Math.abs(ns[j].midi - n.midi)) + (Math.abs(f * LINE_STEP - n.t) > 0.08 ? 0.6 : 0);
+          if (sc - cost > best) { best = sc - cost; src = j; }
+        }
+      }
+      cur.set(i, best + own);
+      from.set(i, src);
+    }
+    back.push(from);
+    prev = cur;
+  }
+  // walk back, then cut each picked note to the frames it was picked for
+  let i = [...prev].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const picked = new Map();
+  for (let f = frames - 1; f >= 0 && i >= 0; f--) {
+    if (!back[f]) continue;
+    const p = picked.get(i);
+    if (p) p.a = f; else picked.set(i, { a: f, b: f + 1 });
+    i = back[f].get(i);
+  }
+  const out = [];
+  for (const [k, { a, b }] of [...picked].reverse()) {
+    const n = ns[k];
+    const t = Math.max(n.t, (a - 0.5) * LINE_STEP), e = Math.min(n.t + n.d, (b + 0.5) * LINE_STEP);
+    if (e - t >= 0.07) out.push({ ...n, t, d: e - t });
+  }
+  // where the line rests only the accompaniment sounds: drop notes far below the line around them
+  const near = (t) => out.filter((n) => Math.abs(n.t - t) < 6).map((n) => n.midi).sort((a, b) => a - b);
+  const line = out.filter((n) => { const m = near(n.t); return n.midi >= m[m.length >> 1] - 11; });
+  // no overlaps: the next note ends the one before
+  line.forEach((n, k) => { const x = line[k + 1]; if (x && n.t + n.d > x.t) n.d = Math.max(0.05, x.t - n.t); });
+  return line;
+}
+
+// strings and pads: a held note comes in as a row of short ones, join them and leave out the faint and tiny rest.
+// (a repeated string note with hardly a gap becomes one long note)
+function joinHeld(notes) {
+  const last = {}, out = [];
+  for (const n of [...notes].sort((a, b) => a.t - b.t)) {
+    const v = n.v ?? 1;
+    if (v < 0.3) continue;
+    const p = last[n.midi];
+    if (p && n.t - (p.t + p.d) < 0.2) {
+      p.v = (p.v * p.d + v * n.d) / (p.d + n.d);
+      p.d = Math.max(p.d, n.t + n.d - p.t);
+    } else out.push(last[n.midi] = { ...n, v });
+  }
+  return out.filter((n) => n.d >= 0.2);
+}
+
+// the notes the score of one part is written from; piano and strings are reduced to their lead line once
+export function partNotes(song, part) {
+  if (part === "vocals") return song.vocals?.notes || [];
+  if (part === "bass") return song.notes || [];
+  song.lines ||= {};
+  const notes = song[part]?.notes || [];
+  return (song.lines[part] ||= melodyLine(part === "other" ? joinHeld(notes) : notes));
+}
+
 const DUR = { 16: ["w", 0], 12: ["h", 1], 8: ["h", 0], 6: ["q", 1], 4: ["q", 0], 3: ["8", 1], 2: ["8", 0], 1: ["16", 0] };
 
 // the whole score of one part: bars with written pieces, chords, key and clef
 export function buildScore(song, part, transpose, chordLabel) {
   const bars = barGrid(song);
   for (const bar of bars) bar.key = keyInfo(keyAt(song, bar.s), transpose);
-  let raw = (part === "vocals" ? song.vocals?.notes : song.notes) || [];
+  let raw = partNotes(song, part);
   if (part === "vocals") raw = raw.filter((n) => (n.v ?? 1) >= 0.2); // quiet notes are mostly bleed
   // snap to the grid, one note at a time (later notes cut earlier ones)
   // fast songs snap to eighths: sixteenths there are mostly ornaments

@@ -21,6 +21,7 @@ from collections import deque
 from pathlib import Path
 from typing import Callable
 
+from pipeline import OTHER_FILE, OTHER_ONLY
 from version import APP_VERSION, ENGINE_VERSION, RELEASES
 
 FROZEN = getattr(sys, "frozen", False)
@@ -147,6 +148,15 @@ def sections(job_dir: Path) -> list[dict]:
                 return msg["result"]
     err = (proc.stderr or "").strip().splitlines()
     raise RuntimeError(f"mesin AI berhenti ({proc.returncode}): {(err or ['?'])[-1]}")
+
+
+def other_notes(job_dir: Path) -> list[dict]:
+    """notes of the saved "other" stem (strings, synths) of a finished song, read by the engine."""
+    analyze(job_dir, "", lambda _stage, _p: None, parts=[OTHER_ONLY])
+    out = job_dir / OTHER_FILE
+    notes = json.loads(out.read_text())
+    out.unlink(missing_ok=True)
+    return notes
 
 
 def analyze(job_dir: Path, title: str, progress: Callable[[str, float], None], parts=None) -> dict:

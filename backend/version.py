@@ -9,4 +9,5 @@ RELEASES = "https://github.com/willy-docksha/encore-player/releases"
 # which encore app endpoints the ui may use; the online site's /api/ui says what its ui needs (api/ui.js API).
 # a newer ui is only pulled in when it needs no more than this app offers.
 # 3: cors for the online site to drive breakdown across origins (the online ui needs health.ui_api >= 3)
-UI_API = 3
+# 4: POST /api/jobs/{id}/other, notes of the strings / synths track
+UI_API = 4

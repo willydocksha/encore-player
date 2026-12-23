@@ -5,7 +5,7 @@ import { pitchNode, fmtSemis, clampSemis, PITCH_LATENCY } from "./pitch.js";
 import { renderGetApp } from "./getapp.js";
 import { MODE_LABEL, getParts, pickMode, ensureAi } from "./aimode.js";
 import { addToPlaylist } from "./playlist.js";
-import { buildScore, keyAt, keysLabel, loadVex, renderStaff, renderNumbers, toMusicXml } from "./score.js";
+import { buildScore, keyAt, keysLabel, loadVex, renderStaff, renderNumbers, toMusicXml, partNotes } from "./score.js";
 import { doOf, generateChart, parseChart } from "./chart.js";
 
 const SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -543,7 +543,7 @@ const player = (() => {
   let pitchLo = 28, pitchHi = 55;
   let barOf = [];
   const notesOf = (p = part) =>
-    p === "score" ? notesOf(scorePart) : p === "vocals" || p === "piano" || p === "guitar" ? song[p]?.notes || [] : p === "bass" || p === "stack" ? song.notes : [];
+    p === "score" ? partNotes(song, scorePart) : p === "vocals" || p === "piano" || p === "guitar" ? song[p]?.notes || [] : p === "bass" || p === "stack" ? song.notes : [];
   let guitarFrets = [], drumGrid = null, fillers = {};
 
   // smooth clock: interpolate between coarse currentTime updates
@@ -591,7 +591,7 @@ const player = (() => {
     try { pitch = clampSemis(Number(localStorage.getItem(`delve.pitch.${id}`)) || 0); } catch {}
     sheet = null;
     score = null;
-    if (!(data.vocals?.notes?.length) && scorePart === "vocals") scorePart = "bass";
+    if (!hasScore(scorePart)) scorePart = SCORE_PARTS.find(hasScore) || "bass";
     fillers = findFillers(data.layers);
     loop = { a: null, b: null, on: false };
     syncLoopUi();
@@ -959,7 +959,7 @@ const player = (() => {
     if (p === "stack" || p === "bass") return true;
     if (p === "drums") return !!song.layers?.drums;
     if (p === "chords") return song.chords?.some((c) => c.label !== "N");
-    if (p === "score") return !!(song.vocals?.notes?.length || song.notes?.length);
+    if (p === "score") return SCORE_PARTS.some(hasScore);
     return !!song[p]?.notes?.length;
   }
 
@@ -979,7 +979,7 @@ const player = (() => {
     if (!tabbable) sub = "graph";
     $$(".sub-switch button").forEach((b) => b.classList.toggle("active", b.dataset.sub === sub));
     GUTTER = part === "stack" ? 84 : part === "drums" ? 56 : 46;
-    $("#nowNoteLabel").textContent = { stack: "Not bass", drums: "Drum", bass: "Not bass", vocals: "Not vokal", piano: "Not piano", guitar: "Not gitar", chords: "", score: scorePart === "vocals" ? "Not vokal" : "Not bass" }[part];
+    $("#nowNoteLabel").textContent = { stack: "Not bass", drums: "Drum", bass: "Not bass", vocals: "Not vokal", piano: "Not piano", guitar: "Not gitar", chords: "", score: SCORE_NOTE[scorePart] }[part];
     // chord sheet replaces the canvas; the note box has nothing to say there
     const isSheet = part === "chords", isScore = part === "score";
     $(".stage").hidden = isSheet || isScore;
@@ -2179,13 +2179,50 @@ const player = (() => {
   let score = null, scorePart = store.get("score-part", "vocals"), scoreMode = store.get("score-mode", "staff");
   let scoreScale = store.get("score-scale", 1), scoreToken = 0;
 
+  // parts with a written melody; piano and strings show their lead line
+  const SCORE_PARTS = ["vocals", "bass", "piano", "other"];
+  const SCORE_LABEL = { vocals: "Vokal", bass: "Bass", piano: "Piano", other: "String & synth" };
+  const SCORE_NOTE = { vocals: "Not vokal", bass: "Not bass", piano: "Melodi piano", other: "Melodi string" };
+  // older songs have the strings track but not its notes: the app can still read them (needs the ai engine)
+  const canReadOther = () => server.api >= 4 && !!server.ai?.installed && !!song.audio?.other;
+  function hasScore(p) {
+    if (p === "vocals" || p === "bass") return !!partNotes(song, p).length;
+    return !!song[p]?.notes?.length || (p === "other" && canReadOther());
+  }
+
+  // instead of the score: read the notes of the strings track, or say there are none
+  function askReadOther() {
+    score = null;
+    lastNowKey = "";
+    $("#scoreCursor").hidden = true;
+    const box = el("div", "score-ask");
+    if (song.other) box.append(el("p", "sheet-empty", "Tidak ada melodi string atau synth yang terbaca di lagu ini."));
+    else {
+      const cur = song, id = jobId;
+      const b = el("button", "btn sm primary", "Baca not");
+      b.type = "button";
+      b.onclick = async () => {
+        b.disabled = true;
+        b.textContent = "Membaca not…";
+        try {
+          cur.other = { notes: (await api(`/api/jobs/${id}/other`, { method: "POST" })).notes };
+          delete cur.lines?.other;
+        } catch (ex) { toast(ex.message, { error: true }); }
+        // still on this view: draw it (or the button again after an error)
+        if (song === cur && part === "score" && scorePart === "other") buildScoreView();
+      };
+      box.append(el("p", "sheet-empty", "Not dari track Lainnya (string, synth, brass) belum dibaca di lagu ini. Biasanya kurang dari satu menit, hasil lain tidak berubah."), b);
+    }
+    $("#scoreInner").replaceChildren(box);
+  }
+
   async function buildScoreView() {
     if (!song) return;
     const token = ++scoreToken;
-    if (scorePart === "vocals" && !song.vocals?.notes?.length) scorePart = "bass";
+    if (!hasScore(scorePart)) scorePart = SCORE_PARTS.find(hasScore) || "bass";
     $$("#scorePart button").forEach((b) => {
       b.classList.toggle("active", b.dataset.scorePart === scorePart);
-      b.hidden = b.dataset.scorePart === "vocals" ? !song.vocals?.notes?.length : !song.notes?.length;
+      b.hidden = !hasScore(b.dataset.scorePart);
     });
     $$("#scoreMode button").forEach((b) => b.classList.toggle("active", b.dataset.mode === scoreMode));
     const [root, minor] = sheetKey();
@@ -2199,7 +2236,8 @@ const player = (() => {
       o.selected = i === root;
       return o;
     }));
-    $("#nowNoteLabel").textContent = scorePart === "vocals" ? "Not vokal" : "Not bass";
+    $("#nowNoteLabel").textContent = SCORE_NOTE[scorePart];
+    if (scorePart === "other" && !partNotes(song, "other").length) { askReadOther(); return; }
     const model = buildScore(song, scorePart, transpose, (l, t) => shiftChord(l, namesAt(t)));
     const inner = $("#scoreInner");
     $("#scoreCursor").hidden = true;
@@ -2273,7 +2311,7 @@ const player = (() => {
   $("#scoreBigger").addEventListener("click", () => setScoreScale(scoreScale + 0.1));
   $("#scoreXml").addEventListener("click", () => {
     if (!score) return;
-    const label = scorePart === "vocals" ? "Vokal" : "Bass";
+    const label = SCORE_LABEL[scorePart];
     const xml = toMusicXml(score.model, song.title || "Encore", label);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" }));

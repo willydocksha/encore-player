@@ -467,6 +467,7 @@ def reanalyze_job(job_id: str, mode: str | None = None, parts: str | None = None
 
 
 layers_lock = threading.Lock()
+reading_other: set[str] = set()  # songs whose strings / synths are being transcribed
 
 
 def add_layers(job_id: str, path: Path, data: dict) -> dict:
@@ -540,6 +541,33 @@ def rebuild_sections(job_id: str):
         data["sections"], data["sections_v"], data["sections_src"] = found, SECTIONS_VERSION, "model"
         p.write_text(json.dumps(data))
     return {"sections": found}
+
+
+@app.post("/api/jobs/{job_id}/other")
+def read_other_notes(job_id: str):
+    """notes of the strings / synths track, for a song that was analyzed before they were read."""
+    if ai.command() is None:
+        raise HTTPException(409, "Mesin AI belum terpasang. Download dulu dari tombol Analisis detail (AI).")
+    p = DATA / job_id / "analysis.json"
+    if not p.exists():
+        raise HTTPException(404, "analisis belum siap")
+    if not (DATA / job_id / "other.mp3").exists():
+        raise HTTPException(400, "lagu ini tidak punya track Lainnya, silakan Analisis ulang")
+    # one run per song: a second click gets told, not a second engine
+    if job_id in reading_other:
+        raise HTTPException(409, "masih membaca not, tunggu sebentar")
+    reading_other.add(job_id)
+    try:
+        notes = ai.other_notes(DATA / job_id)
+    except Exception as e:
+        raise HTTPException(500, str(e))
+    finally:
+        reading_other.discard(job_id)
+    with layers_lock:
+        data = json.loads(p.read_text())
+        data["other"] = {"notes": notes}
+        p.write_text(json.dumps(data))
+    return {"notes": notes}
 
 
 @app.get("/api/jobs/{job_id}/analysis")

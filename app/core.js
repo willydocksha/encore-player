@@ -242,6 +242,7 @@ export const server = {
   mode: "web", // "app" inside the encore app, or on the online site once it reached the app
   ai: null,
   version: null, // the app's own version (health.app_version)
+  api: 0, // which app endpoints exist (health.ui_api)
   checked: false,
   // where the app's api lives: "" when this page is served by the app, else its localhost address
   base: "",
@@ -274,6 +275,7 @@ export const server = {
         const d = r.ok ? await r.json() : {};
         if (d.app) {
           this.version = d.app_version || null;
+          this.api = d.ui_api || 0;
           this.ai = d.ai || null; // the optional ai engine (aimode.js)
           // the app's own page always matches it; the online ui needs a recent enough app
           if (!onlineSite || (d.ui_api || 0) >= MIN_APP_API) { ok = true; state = ""; }

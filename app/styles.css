@@ -729,6 +729,8 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .score-opts .seg button { padding: 5px 10px; font-size: .8rem; }
 #scoreKey { height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); padding: 0 8px; font: 600 .8rem var(--f-mono); }
 .score-inner { min-height: 120px; }
+.score-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.score-ask p { margin: 0; }
 .score-inner svg { display: block; }
 .score-inner .vf-stavenote { cursor: pointer; }
 .score-inner .vf-stavenote.now path, .score-inner .vf-stavenote.now rect { fill: var(--bass) !important; stroke: var(--bass) !important; }

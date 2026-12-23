@@ -236,7 +236,7 @@ def fetch_gdrive(url: str, workdir: Path, on_progress: Callable[[float], None] |
 # chunk overlap of demucs: 0.1 is ~18% faster than the default 0.25 with no audible change
 SEP_OVERLAP = 0.1
 # what a breakdown can contain; the user picks (the default is everything)
-PARTS = ("bass", "vocals", "drums", "poly", "sections")  # poly = piano and guitar
+PARTS = ("bass", "vocals", "drums", "poly", "sections")  # poly = piano, guitar, and strings / synths
 
 
 def parse_parts(raw) -> set[str]:
@@ -1395,7 +1395,8 @@ def dominant_bass_pc(held: list[tuple[float, float, int]], s: float, e: float) -
 
 # ---------------------------------------------------------------- piano / guitar (polyphonic)
 
-POLY_RANGE = {"piano": (27.5, 4200.0), "guitar": (80.0, 1400.0)}
+# other = strings, synths, pads and brass: whatever is not a separate stem
+POLY_RANGE = {"piano": (27.5, 4200.0), "guitar": (80.0, 1400.0), "other": (80.0, 2100.0)}
 
 
 def transcribe_poly(stem_path: Path, part: str) -> list[dict]:
@@ -1423,7 +1424,23 @@ def transcribe_poly(stem_path: Path, part: str) -> list[dict]:
             continue
         out.append({"t": round(float(start), 3), "d": round(float(end - start), 3), "midi": int(pitch),
                     "v": round(float(min(1.0, amp / peak)), 3)})
-    return drop_harmonics(out, HARMONIC_RATIO)
+    # a line over sustained strings often sits on their overtones, so nothing is dropped there
+    return out if part == "other" else drop_harmonics(out, HARMONIC_RATIO)
+
+
+OTHER_ONLY = "other"  # parts value for reading only the "other" stem of a finished song
+OTHER_FILE = "other.notes.json"
+
+
+def read_other(job_dir: Path) -> dict:
+    """notes of the saved "other" stem, for songs analyzed before it was transcribed.
+
+    written to its own file: the app merges it into analysis.json, which it may be changing meanwhile."""
+    data = json.loads((job_dir / "analysis.json").read_text())
+    notes = transcribe_poly(job_dir / "other.mp3", "other")
+    (job_dir / OTHER_FILE).write_text(json.dumps(notes))
+    # the engine reports these fields for every run; old results may miss some
+    return {k: data.get(k) for k in ("title", "duration", "key", "keys", "bpm", "version", "mode")}
 
 
 HARMONIC_STEPS = (12, 19, 24, 28)  # octave, octave+fifth, two octaves, two octaves+third
@@ -2055,6 +2072,8 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai", par
     mode "ai": demucs, beat_this, basic pitch (the ai engine). "classic": no ai models at all.
     """
     ai = mode == "ai"
+    if parts == OTHER_ONLY:
+        return read_other(job_dir)
     want = parse_parts(parts)
     tmp = job_dir / "tmp"
     src_wav = tmp / "source.wav"
@@ -2076,9 +2095,9 @@ def analyze(job_dir: Path, title: str, progress: Progress, mode: str = "ai", par
     try:
         # beats only need the mix
         beat_job = pool.submit(detect_beats, src_wav, ai)
-        # piano and guitar (onnx releases the gil)
+        # piano, guitar and the rest (onnx releases the gil)
         poly_jobs = {part: pool.submit(transcribe_poly, stems[part], part)
-                     for part in ("piano", "guitar") if part in stems and "poly" in want}
+                     for part in ("piano", "guitar", "other") if ai and part in stems and "poly" in want}
         # mp3 encode of every final stem (ffmpeg is a subprocess)
         mp3_jobs = [pool.submit(ffmpeg_to_mp3, stems[name], job_dir / f"{name}.mp3")
                     for name in STEMS if name in stems]
