@@ -688,6 +688,10 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .sheet-grid .bar:nth-child(4n), .sheet-grid .bar:last-child { border-right: 2px solid var(--ink-2); }
 .sheet-grid .bar:hover { background: var(--surface-2); }
 .sheet-grid .bar.now { background: var(--bass-soft); }
+/* an empty row after every 4 rows, easier to keep your place */
+@media (min-width: 641px) {
+  .sheet-grid .bar:nth-child(16n + 17), .sheet-grid .bar:nth-child(16n + 18), .sheet-grid .bar:nth-child(16n + 19), .sheet-grid .bar:nth-child(16n + 20) { margin-top: 2.9em; }
+}
 .bar-meter { position: absolute; top: 3px; left: 8px; color: var(--muted); font: 500 .72rem var(--f-mono); }
 /* --w is the estimated text width of the bar in em */
 .bar-beats { flex: 1; min-width: 0; display: grid; align-items: baseline; font-size: min(var(--chord-size), calc(100cqw / var(--w))); }
@@ -728,6 +732,7 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 @media (max-width: 640px) {
   .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sheet-grid .bar:nth-child(2n) { border-right: 2px solid var(--ink-2); }
+  .sheet-grid .bar:nth-child(8n + 9), .sheet-grid .bar:nth-child(8n + 10) { margin-top: 2.9em; }
   .sheet-tools { padding: 10px; }
   .sheet-body { padding: 10px; }
 }
