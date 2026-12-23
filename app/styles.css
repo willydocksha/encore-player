@@ -707,8 +707,11 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
 .chart { font-size: calc(1rem * var(--sheet-scale)); display: flex; flex-direction: column; gap: 2px; }
 .chart-title { margin: 0 0 6px; font: 700 1.35em var(--f-display); color: var(--accent); white-space: pre-wrap; }
 .chart-note { margin: 0; font: 600 .95em var(--f-display); color: var(--accent); white-space: pre-wrap; }
-.chart-gap { height: .7em; }
+/* between parts: an empty row too, so a part never sits closer than the breaks inside it */
+.chart-gap { height: 2.4em; }
+.chart-title + .chart-gap { height: .7em; }
 .chart-row { display: flex; align-items: stretch; gap: 10px; }
+.chart-row.after4 { margin-top: 2.4em; }
 .chart-label { flex: 0 0 8.5em; padding: 6px 0; color: var(--ink-2); font: 500 .95em var(--f-body); }
 .chart-bars { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; }
 .chart-bar { flex: 1 1 0; min-width: 5.5em; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .45em; padding: 6px 8px; border-left: 2px solid var(--line); border-radius: 3px; font: 600 1.05em var(--f-mono); }
@@ -728,6 +731,7 @@ div.sheet:not([hidden]) { flex: 1; min-height: 300px; display: flex; flex-direct
   .chart-bar { flex-basis: 40%; }
   .chart-bars .chart-bar:nth-child(2n) { border-right: 2px solid var(--line); }
   .chart-row + .chart-row { margin-top: 8px; }
+  .chart-row.after2 { margin-top: 2.4em; }
 }
 @media (max-width: 640px) {
   .sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

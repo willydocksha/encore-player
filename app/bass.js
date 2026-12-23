@@ -2015,12 +2015,16 @@ const player = (() => {
     }
     const box = el("div", "chart");
     const cells = [];
+    let run = 0; // rows since the last gap, title or note
     for (const r of parseChart(savedChart() ?? gen.text)) {
+      if (r.type !== "row") run = 0;
       if (r.type === "gap") box.append(el("div", "chart-gap"));
       else if (r.type === "title") box.append(el("h2", "chart-title", r.text));
       else if (r.type === "note") box.append(el("p", "chart-note", r.text));
       else {
-        const row = el("div", "chart-row");
+        // an empty row after every 4 rows (2 on phones, where a row takes two lines)
+        const row = el("div", "chart-row" + (run && run % 2 === 0 ? " after2" : "") + (run && run % 4 === 0 ? " after4" : ""));
+        run++;
         const bars = el("div", "chart-bars");
         for (const b of r.bars) {
           // dots are held beats, the rest is what is played
